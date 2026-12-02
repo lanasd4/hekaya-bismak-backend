@@ -1,0 +1,76 @@
+# Everything Hekaya Bismak needs:   docker compose up -d --build
+#   api      the NestJS API (built from ./Dockerfile; creates the tables on start)  -> http://localhost:3000/docs
+#   postgres PostgreSQL 16
+#   redis    Redis 7 (BullMQ queues + cache)
+#   mailpit  local mail catcher: every email the platform sends shows up at http://localhost:8025
+#
+# Only want the infrastructure while you run the API from VS Code (npm run start:dev)?  ->  npm run infra:up
+services:
+  api:
+    build: .
+    container_name: hekaya-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env # copy .env.example to .env first
+    environment:
+      # Inside Compose the other services are reached by SERVICE NAME, not localhost
+      PORT: "3000"
+      NODE_ENV: production
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/hekaya?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    volumes:
+      - hk_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: hekaya-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: hekaya
+    ports:
+      # host port 5434 (not 5432) so it never clashes with a PostgreSQL already installed on your machine
+      - "5434:5432"
+    volumes:
+      - hk_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hekaya"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: hekaya-redis
+    restart: unless-stopped
+    ports:
+      - "6381:6379"
+    volumes:
+      - hk_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # Local mail catcher: SMTP on 1025, web inbox on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: hekaya-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  hk_pg_data:
+  hk_redis_data:
+  hk_uploads:

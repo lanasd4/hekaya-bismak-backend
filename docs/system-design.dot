@@ -1,0 +1,36 @@
+digraph system {
+  rankdir=LR; nodesep=0.4; ranksep=1.0; bgcolor="white"; compound=true;
+  node [shape=box style="rounded,filled" fillcolor="#eef0ff" color="#3a2fd1" fontname="Helvetica" fontsize=11];
+  edge [color="#666666" fontname="Helvetica" fontsize=9];
+  label="Hekaya Bismak - System Architecture (modular monolith)"; labelloc=t; fontname="Helvetica"; fontsize=15;
+
+  client [label="Web / mobile app\n(parents, schools, staff, admin)"];
+  qr [label="Printed card / QR\n(public, no login)"];
+
+  subgraph cluster_api {
+    label="NestJS API (one process)"; color="#3a2fd1"; style=rounded;
+    guards [label="Helmet, CORS, ValidationPipe\nThrottler -> JWT guard -> Roles guard" fillcolor="#fff3cc"];
+    http [label="Feature modules\nauth, users, children, catalog, requests,\nproduction, stories, schools, orders, gifts,\nsubscriptions, print, admin, notifications"];
+    workers [label="BullMQ workers (same process)\nemail, maintenance (nightly, cleanup)"];
+    prisma [label="Prisma Client"];
+  }
+
+  db [label="PostgreSQL 16\ndata + CHECK constraints" shape=cylinder];
+  redis [label="Redis 7\njob queues + cache" shape=cylinder];
+  files [label="Disk volume /uploads\nprivate: audio, covers, avatars\npublic: samples, music, showcase" shape=folder];
+  smtp [label="SMTP server\n(Mailpit in development)"];
+  pay [label="Payment provider\n(sandbox only)" style="rounded,dashed"];
+
+  client -> guards [label="HTTPS / REST + Bearer token"];
+  qr -> guards [label="GET /l/{code}, /q/{token}, /class/{code}"];
+  guards -> http;
+  http -> prisma;
+  prisma -> db [label="SQL"];
+  http -> redis [label="enqueue / cache"];
+  redis -> workers [label="jobs"];
+  workers -> prisma;
+  workers -> smtp [label="e-mail"];
+  http -> files [label="upload / stream (Range)"];
+  http -> pay [label="charge"];
+  pay -> guards [label="signed webhook" style=dashed];
+}

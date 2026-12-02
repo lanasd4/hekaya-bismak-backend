@@ -1,0 +1,736 @@
+// Hekaya Bismak ("A Story With Your Name") - personalized audio stories for children.
+// Mirrors HekayaBismak_ERD.html: same tables, same snake_case column names, same keys.
+// Prisma models are PascalCase; the database uses the ERD names (@@map / @map).
+// role / status / type columns are `text` in the ERD, so they are Strings here
+// (values: src/common/enums.ts, enforced by CHECK constraints in prisma/constraints.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================ Identity ============================
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique // always stored lower-case
+  passwordHash String   @map("password_hash") // bcrypt hash only
+  role         String // parent | narrator | editor | school_admin | admin
+  phone        String?
+  locale       String   @default("ar") // ar | en
+  isBanned     Boolean  @default(false) @map("is_banned")
+  avatarPath   String?   @map("avatar_path") // private file, GET /users/me/avatar
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6) // account erased (anonymised)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sessions       Session[]
+  passwordResets PasswordReset[]
+  children       Child[]
+  narrator       Narrator?
+  addresses      ShippingAddress[]
+  orders         Order[]
+  credits        Credit[]
+  subscriptions  Subscription[]
+  giftsSent      GiftCard[]        @relation("GiftPurchaser")
+  giftsRedeemed  GiftCard[]        @relation("GiftRedeemer")
+  requests       StoryRequest[]
+  stories        Story[]
+  qualityReviews QualityReview[]
+  shares         StoryShare[]
+  listens        ListeningEvent[]
+  reviews        Review[]
+  organizations  Organization[]
+  notifications  Notification[]
+
+  @@index([role, createdAt])
+  @@map("users")
+}
+
+// One row per logged-in device. token_hash = hash of the CURRENT refresh token (rotated on every refresh).
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    Int       @map("user_id")
+  tokenHash String    @map("token_hash")
+  device    String?
+  ip        String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// token_hash = SHA-256 of the emailed token; the raw token is never stored.
+model PasswordReset {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    Int       @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("password_resets")
+}
+
+// ============================ Children (sensitive data) ============================
+
+// Minimal data only: first name + BIRTH YEAR (not a full birth date), optional personalization details.
+// consent_at is mandatory: no child profile exists without the parent's explicit consent.
+// deleted_at = soft delete; a nightly job purges the row after 30 days (erase_content => stories too).
+model Child {
+  id             Int       @id @default(autoincrement())
+  ownerId        Int       @map("owner_id")
+  name           String
+  birthYear      Int       @map("birth_year")
+  gender         String? // boy | girl (used only for Arabic grammar in templates)
+  city           String?
+  bestFriendName String?   @map("best_friend_name")
+  petName        String?   @map("pet_name")
+  petType        String?   @map("pet_type") // cat, dog, rabbit ...
+  consentAt      DateTime  @map("consent_at") @db.Timestamptz(6)
+  consentVersion String    @map("consent_version")
+  eraseContent   Boolean   @default(false) @map("erase_content")
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  interests     ChildInterest[]
+  requests      StoryRequest[]
+  stories       Story[]
+  subscriptions Subscription[]
+  orderItems    OrderItem[]
+  listens       ListeningEvent[]
+
+  @@index([ownerId, deletedAt])
+  @@index([deletedAt]) // purge job
+  @@map("children")
+}
+
+model Interest {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  nameEn String? @map("name_en")
+
+  children ChildInterest[]
+
+  @@map("interests")
+}
+
+model ChildInterest {
+  childId    Int @map("child_id")
+  interestId Int @map("interest_id")
+
+  child    Child    @relation(fields: [childId], references: [id], onDelete: Cascade)
+  interest Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  @@id([childId, interestId])
+  @@index([interestId])
+  @@map("child_interests")
+}
+
+// ============================ Catalog ============================
+
+// kind = theme (adventure, space, animals, school) | value (honesty, sharing, hygiene ... for schools)
+model StoryCategory {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  nameEn String? @map("name_en")
+  kind   String  @default("theme")
+  imageUrl String? @map("image_url") // public picture shown on the theme / value card
+
+  templates     StoryTemplate[]
+  requestValues RequestValue[]
+  subscriptions Subscription[]
+
+  @@map("story_categories")
+}
+
+// body = story script with placeholders: {{child_name}} {{friend_name}} {{pet_name}} {{pet_type}} {{city}}
+// {{age}} {{interest}} {{dedication}} and gender switches {{g:masculine|feminine}}.
+model StoryTemplate {
+  id             Int      @id @default(autoincrement())
+  categoryId     Int      @map("category_id")
+  title          String
+  summary        String
+  body           String   @db.Text
+  locale         String   @default("ar")
+  ageMin         Int      @default(3) @map("age_min")
+  ageMax         Int      @default(10) @map("age_max")
+  durationMin    Int      @default(5) @map("duration_min") // base duration, minutes
+  requiredFields String[] @default([]) @map("required_fields") // which optional inputs the form must ask for
+  imageUrl       String?  @map("image_url") // public picture shown on the story card
+  isPublished    Boolean  @default(false) @map("is_published")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category StoryCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  requests StoryRequest[]
+
+  @@index([categoryId, isPublished])
+  @@index([isPublished, ageMin, ageMax])
+  @@map("story_templates")
+}
+
+model Narrator {
+  id             Int     @id @default(autoincrement())
+  userId         Int     @unique @map("user_id")
+  displayName    String  @map("display_name")
+  bio            String?
+  samplePath     String? @map("sample_path") // public voice sample
+  dialect        String? // e.g. Levantine, Gulf, Egyptian, MSA
+  isActive       Boolean @default(true) @map("is_active")
+  // pre-computed statistics (updated atomically)
+  ratingSum      Int     @default(0) @map("rating_sum")
+  ratingCount    Int     @default(0) @map("rating_count")
+  completedCount Int     @default(0) @map("completed_count")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requests      StoryRequest[]
+  subscriptions Subscription[]
+  reviews       Review[]
+
+  @@map("narrators")
+}
+
+model MusicTrack {
+  id       Int     @id @default(autoincrement())
+  name     String
+  mood     String // calm | adventure | magical ...
+  filePath String  @map("file_path")
+  isActive Boolean @default(true) @map("is_active")
+
+  requests      StoryRequest[]
+  subscriptions Subscription[]
+
+  @@map("music_tracks")
+}
+
+// kind: single_story | subscription | school_package | print_card
+model PricingPlan {
+  id             Int      @id @default(autoincrement())
+  code           String   @unique
+  kind           String
+  name           String
+  description    String?
+  price          Decimal  @db.Decimal(12, 2)
+  storiesIncluded Int     @default(1) @map("stories_included") // credits granted (single/school) or stories per month
+  periodDays     Int?     @map("period_days") // subscription length
+  giftDiscountPercent Int @default(0) @map("gift_discount_percent") // 0-90: price cut when the plan is bought AS A GIFT
+  isFamily       Boolean  @default(false) @map("is_family") // subscription shared by all children: storiesIncluded credits every month
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orderItems    OrderItem[]
+  giftCards     GiftCard[]
+  subscriptions Subscription[]
+
+  @@map("pricing_plans")
+}
+
+// Drawing style offered in step 4 of the "make my story" form (Pixar 3D, watercolour, cartoon, storybook ...)
+model ArtStyle {
+  id          Int     @id @default(autoincrement())
+  code        String  @unique
+  name        String
+  nameEn      String? @map("name_en")
+  description String?
+  previewUrl  String? @map("preview_url") // public picture
+  sortOrder   Int     @default(0) @map("sort_order")
+  isActive    Boolean @default(true) @map("is_active")
+
+  requests StoryRequest[]
+
+  @@map("art_styles")
+}
+
+// Landing-page "listen to samples of our stories": made-up demo stories, NOT children's stories (public files).
+model SampleStory {
+  id              Int     @id @default(autoincrement())
+  title           String
+  description     String?
+  durationSeconds Int     @map("duration_seconds")
+  audioUrl        String  @map("audio_url")
+  coverUrl        String? @map("cover_url")
+  sortOrder       Int     @default(0) @map("sort_order")
+  isActive        Boolean @default(true) @map("is_active")
+
+  @@map("sample_stories")
+}
+
+// ============================ Orders & payments ============================
+
+model ShippingAddress {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @map("user_id")
+  recipientName String   @map("recipient_name")
+  phone         String
+  country       String
+  city          String
+  line1         String
+  postalCode    String?  @map("postal_code")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  printCards PrintCard[]
+  orderItems OrderItem[]
+
+  @@index([userId])
+  @@map("shipping_addresses")
+}
+
+// status: pending | paid | failed | refunded | cancelled
+model Order {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  status    String    @default("pending")
+  total     Decimal   @db.Decimal(14, 2)
+  currency  String    @default("USD")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  paidAt    DateTime? @map("paid_at") @db.Timestamptz(6)
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+// Unit price is a SNAPSHOT of the plan price at purchase time. Optional columns depend on the plan kind:
+// subscription -> child_id ; print_card -> story_id + address_id ; gift -> gift_recipient_*
+model OrderItem {
+  id                 Int     @id @default(autoincrement())
+  orderId            Int     @map("order_id")
+  planId             Int     @map("plan_id")
+  quantity           Int     @default(1)
+  unitPrice          Decimal @map("unit_price") @db.Decimal(12, 2)
+  lineTotal          Decimal @map("line_total") @db.Decimal(14, 2)
+  childId            Int?    @map("child_id")
+  storyId            Int?    @map("story_id")
+  addressId          Int?    @map("address_id")
+  giftRecipientName  String? @map("gift_recipient_name")
+  giftRecipientEmail String? @map("gift_recipient_email")
+  giftMessage        String? @map("gift_message")
+
+  order     Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  plan      PricingPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  child     Child?           @relation(fields: [childId], references: [id], onDelete: SetNull)
+  story     Story?           @relation(fields: [storyId], references: [id], onDelete: SetNull)
+  address   ShippingAddress? @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  credits   Credit[]
+  giftCards GiftCard[]
+  printCards PrintCard[]
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+// status: initiated | succeeded | failed | refunded. idempotency_key (= "order-<id>") makes double clicks harmless.
+model Payment {
+  id             Int       @id @default(autoincrement())
+  orderId        Int       @map("order_id")
+  provider       String
+  providerRef    String?   @unique @map("provider_ref")
+  idempotencyKey String    @unique @map("idempotency_key")
+  amount         Decimal   @db.Decimal(14, 2)
+  status         String    @default("initiated")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+// "Story credits": what a paid order / gift / school package grants. A story request consumes ONE credit with a
+// single conditional UPDATE (used < granted), so two parallel submissions can never spend the same credit.
+// source: purchase | gift | school_package | admin_grant
+model Credit {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  orderItemId Int?      @map("order_item_id")
+  giftCardId  Int?      @map("gift_card_id")
+  source      String
+  granted     Int
+  used        Int       @default(0)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderItem OrderItem?     @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  giftCard  GiftCard?      @relation(fields: [giftCardId], references: [id], onDelete: SetNull)
+  requests  StoryRequest[]
+
+  @@index([userId, expiresAt])
+  @@map("credits")
+}
+
+// ============================ Subscriptions & gifts ============================
+
+// status: active | paused | cancelled | expired. One live subscription per child (partial unique index).
+// Prepaid model: buying the plan again extends current_period_end.
+model Subscription {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @map("user_id")
+  childId           Int?     @map("child_id")
+  planId            Int      @map("plan_id")
+  status            String   @default("active")
+  narratorId        Int?     @map("narrator_id")
+  categoryId        Int?     @map("category_id")
+  musicId           Int?     @map("music_id")
+  currentPeriodStart DateTime @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd  DateTime @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd Boolean  @default(false) @map("cancel_at_period_end")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  child      Child?                 @relation(fields: [childId], references: [id], onDelete: Cascade)
+  plan       PricingPlan            @relation(fields: [planId], references: [id], onDelete: Restrict)
+  narrator   Narrator?              @relation(fields: [narratorId], references: [id], onDelete: SetNull)
+  category   StoryCategory?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  music      MusicTrack?            @relation(fields: [musicId], references: [id], onDelete: SetNull)
+  deliveries SubscriptionDelivery[]
+
+  @@index([userId, status])
+  @@index([status, currentPeriodEnd])
+  @@map("subscriptions")
+}
+
+// One story per subscription per calendar month: UNIQUE(subscription_id, period_month) makes the monthly job idempotent.
+// status: pending | delivered | skipped
+model SubscriptionDelivery {
+  id             Int       @id @default(autoincrement())
+  subscriptionId Int       @map("subscription_id")
+  periodMonth    String    @map("period_month") // "2026-12"
+  requestId      Int?      @unique @map("request_id")
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz(6)
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  request      StoryRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+
+  @@unique([subscriptionId, periodMonth])
+  @@map("subscription_deliveries")
+}
+
+// status: active | redeemed | expired | cancelled
+model GiftCard {
+  id             Int       @id @default(autoincrement())
+  code           String    @unique
+  planId         Int       @map("plan_id")
+  purchaserId    Int       @map("purchaser_id")
+  orderItemId    Int?      @map("order_item_id")
+  recipientName  String    @map("recipient_name")
+  recipientEmail String?   @map("recipient_email")
+  message        String?
+  status         String    @default("active")
+  redeemedById   Int?      @map("redeemed_by_id")
+  redeemedAt     DateTime? @map("redeemed_at") @db.Timestamptz(6)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  plan       PricingPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  purchaser  User        @relation("GiftPurchaser", fields: [purchaserId], references: [id], onDelete: Restrict)
+  redeemedBy User?       @relation("GiftRedeemer", fields: [redeemedById], references: [id], onDelete: SetNull)
+  orderItem  OrderItem?  @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  credits    Credit[]
+
+  @@index([purchaserId, createdAt])
+  @@index([status, expiresAt])
+  @@map("gift_cards")
+}
+
+// ============================ Schools & nurseries ============================
+
+// type: school | nursery ; status: pending (waiting for admin approval) | active | suspended
+model Organization {
+  id        Int      @id @default(autoincrement())
+  ownerId   Int      @map("owner_id")
+  name      String
+  type      String
+  city      String?
+  country   String?
+  status    String   @default("pending")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  classrooms Classroom[]
+
+  @@index([ownerId])
+  @@map("organizations")
+}
+
+model Classroom {
+  id             Int      @id @default(autoincrement())
+  organizationId Int      @map("organization_id")
+  name           String
+  grade          String?
+  linkCode       String?  @unique @map("link_code") // public class page: /class/<code>
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requests     StoryRequest[]
+  stories      ClassroomStory[]
+
+  @@index([organizationId])
+  @@map("classrooms")
+}
+
+model ClassroomStory {
+  classroomId Int      @map("classroom_id")
+  storyId     Int      @map("story_id")
+  assignedAt  DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  story     Story     @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([classroomId, storyId])
+  @@index([storyId])
+  @@map("classroom_stories")
+}
+
+// ============================ Production ============================
+
+// The "make my story" order. Exactly one of child_id / classroom_id is set (CHECK).
+// status: draft | script_review | recording | audio_review | ready | cancelled
+// fields = snapshot of the personalization values used (so later profile edits do not change an ordered story).
+model StoryRequest {
+  id              Int       @id @default(autoincrement())
+  ownerId         Int       @map("owner_id")
+  childId         Int?      @map("child_id")
+  classroomId     Int?      @map("classroom_id")
+  templateId      Int       @map("template_id")
+  narratorId      Int       @map("narrator_id")
+  musicId         Int?      @map("music_id")
+  durationMinutes Int       @map("duration_minutes")
+  fields          Json      @default("{}")
+  dedication      String?
+  scriptText      String?   @map("script_text") @db.Text
+  locale          String    @default("ar")
+  artStyleId      Int?      @map("art_style_id")
+  coverColor      String?   @map("cover_color") // "#3a2fd1": colour theme of the cover
+  nameOnCover     Boolean   @default(true) @map("name_on_cover")
+  status          String    @default("draft")
+  creditId        Int?      @map("credit_id")
+  submittedAt     DateTime? @map("submitted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner     User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  child     Child?                @relation(fields: [childId], references: [id], onDelete: SetNull)
+  classroom Classroom?            @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  template  StoryTemplate         @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  narrator  Narrator              @relation(fields: [narratorId], references: [id], onDelete: Restrict)
+  music     MusicTrack?           @relation(fields: [musicId], references: [id], onDelete: SetNull)
+  artStyle  ArtStyle?             @relation(fields: [artStyleId], references: [id], onDelete: SetNull)
+  values    RequestValue[]
+  credit    Credit?               @relation(fields: [creditId], references: [id], onDelete: SetNull)
+  story     Story?
+  delivery  SubscriptionDelivery?
+  reviews   QualityReview[]
+
+  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([status, createdAt]) // editors' queue
+  @@index([narratorId, status]) // narrator's queue
+  @@index([childId, templateId]) // "which templates did this child already get?"
+  @@map("story_requests")
+}
+
+// The educational values a parent ticked in step 2 (honesty, sharing, courage ...): categories of kind "value".
+model RequestValue {
+  requestId  Int @map("request_id")
+  categoryId Int @map("category_id")
+
+  request  StoryRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  category StoryCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, categoryId])
+  @@index([categoryId])
+  @@map("request_values")
+}
+
+// Scenes of a story with their start time ("jump to a scene" list on the player page). Written by the editor.
+model StoryChapter {
+  id           Int    @id @default(autoincrement())
+  storyId      Int    @map("story_id")
+  position     Int
+  title        String
+  startSeconds Int    @map("start_seconds")
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, position])
+  @@map("story_chapters")
+}
+
+// The finished product. status: pending_review | published | rejected
+// audio_path and cover_path are PRIVATE files (served only through authorized endpoints).
+model Story {
+  id              Int       @id @default(autoincrement())
+  requestId       Int       @unique @map("request_id")
+  ownerId         Int       @map("owner_id")
+  childId         Int?      @map("child_id")
+  title           String
+  audioPath       String    @map("audio_path")
+  durationSeconds Int       @map("duration_seconds")
+  coverPath       String?   @map("cover_path")
+  coverStyle      String?   @map("cover_style")
+  status          String    @default("pending_review")
+  isFavorite      Boolean   @default(false) @map("is_favorite")
+  lastPositionSeconds Int   @default(0) @map("last_position_seconds") // resume where the child stopped
+  lastPlayedAt    DateTime? @map("last_played_at") @db.Timestamptz(6)
+  linkCode        String?   @unique @map("link_code") // short public code: https://<host>/l/<code> (the QR on the story page)
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request    StoryRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  owner      User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  child      Child?           @relation(fields: [childId], references: [id], onDelete: SetNull)
+  printCards PrintCard[]
+  shares     StoryShare[]
+  listens    ListeningEvent[]
+  reviews    Review[]
+  classrooms ClassroomStory[]
+  orderItems OrderItem[]
+  chapters   StoryChapter[]
+
+  @@index([ownerId, status, publishedAt(sort: Desc)]) // the library page
+  @@index([childId, publishedAt(sort: Desc)])
+  @@map("stories")
+}
+
+// Append-only QC log. stage: script | audio ; verdict: approved | rejected
+model QualityReview {
+  id         Int      @id @default(autoincrement())
+  requestId  Int      @map("request_id")
+  reviewerId Int      @map("reviewer_id")
+  stage      String
+  verdict    String
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request  StoryRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  reviewer User         @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@map("quality_reviews")
+}
+
+// ============================ QR cards, sharing, listening, ratings ============================
+
+// qr_token: random 128-bit URL-safe token printed as a QR code (https://.../q/<token>). Revocable.
+// status: awaiting_payment | queued | printed | shipped | delivered | cancelled
+model PrintCard {
+  id            Int       @id @default(autoincrement())
+  storyId       Int       @map("story_id")
+  orderItemId   Int?      @map("order_item_id")
+  addressId     Int       @map("address_id")
+  quantity      Int       @default(1)
+  qrToken       String    @unique @map("qr_token")
+  status        String    @default("awaiting_payment")
+  trackingNo    String?   @map("tracking_no")
+  scanCount     Int       @default(0) @map("scan_count")
+  lastScannedAt DateTime? @map("last_scanned_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  story     Story           @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  orderItem OrderItem?      @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  address   ShippingAddress @relation(fields: [addressId], references: [id], onDelete: Restrict)
+
+  @@index([storyId])
+  @@index([status, createdAt])
+  @@map("print_cards")
+}
+
+// Family sharing link (grandparents abroad). token_hash = SHA-256 of the token in the URL.
+model StoryShare {
+  id          Int       @id @default(autoincrement())
+  storyId     Int       @map("story_id")
+  createdById Int       @map("created_by_id")
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  playCount   Int       @default(0) @map("play_count")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  story     Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  createdBy User  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([storyId])
+  @@map("story_shares")
+}
+
+// via: app | qr | share. Feeds "what does this child replay?" so the monthly pick avoids boring repeats.
+model ListeningEvent {
+  id        Int      @id @default(autoincrement())
+  storyId   Int      @map("story_id")
+  childId   Int?     @map("child_id")
+  userId    Int?     @map("user_id")
+  via       String
+  seconds   Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  story Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  child Child? @relation(fields: [childId], references: [id], onDelete: SetNull)
+  user  User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([storyId, createdAt])
+  @@index([childId, createdAt])
+  @@map("listening_events")
+}
+
+model Review {
+  id         Int      @id @default(autoincrement())
+  storyId    Int      @map("story_id")
+  userId     Int      @map("user_id")
+  narratorId Int      @map("narrator_id")
+  rating     Int // 1..5
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  story    Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  narrator Narrator @relation(fields: [narratorId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, userId])
+  @@index([narratorId, createdAt(sort: Desc)])
+  @@map("reviews")
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  type      String
+  title     String
+  body      String?
+  data      Json?
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}

@@ -1,0 +1,34 @@
+digraph roles {
+  rankdir=TB; nodesep=0.25; ranksep=0.5; bgcolor="white";
+  node [shape=plain fontname="Helvetica" fontsize=11];
+  edge [color="#666666" fontname="Helvetica" fontsize=9];
+  label="Hekaya Bismak - Roles, Permissions and Authorization"; labelloc=t; fontname="Helvetica"; fontsize=15;
+  node [shape=box style="rounded,filled" fillcolor="#eef0ff" color="#3a2fd1"];
+
+  req [label="Request"];
+  t [label="1. ThrottlerGuard\n(rate limit per IP) -> 429"];
+  j [label="2. JwtAuthGuard (global; @Public skips)\nsession not revoked, user not banned -> 401 / 403"];
+  r [label="3. RolesGuard\n@Roles(...) compared with the role read from the database -> 403"];
+  o [label="4. Ownership check in the service query\nsomebody else's record -> 404"];
+  h [label="Handler" fillcolor="#fff3cc"];
+  req -> t -> j -> r -> o -> h;
+
+  matrix [shape=plain style="" label=<
+<TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="5" COLOR="#3a2fd1">
+<TR><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">Capability</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">public</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">parent</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">school_admin</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">editor</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">narrator</FONT></TD><TD BGCOLOR="#3a2fd1"><FONT COLOR="white">admin</FONT></TD></TR>
+<TR><TD ALIGN="LEFT">Catalog, samples, plans, privacy policy</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Open a story by link / QR / class code</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Own profile, sessions, notifications, data export</TD><TD>-</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Delete own account</TD><TD>-</TD><TD>Y</TD><TD>Y</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Child profiles, subscriptions, gift cards</TD><TD>-</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Orders, credits, addresses, story requests, library</TD><TD>-</TD><TD>own</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Listen to a private story</TD><TD>-</TD><TD>own</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>all</TD></TR>
+<TR><TD ALIGN="LEFT">Schools, classrooms, class link and cards</TD><TD>-</TD><TD>-</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Production queue</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>assigned</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Review script / audio, chapters, cover</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>-</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Upload recording</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>assigned</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Story templates</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>-</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Plans, categories, users, school approval, print queue, dashboard</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD></TR>
+</TABLE>>];
+  h -> matrix [style=invis];
+}

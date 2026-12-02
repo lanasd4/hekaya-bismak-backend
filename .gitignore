@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+!.env.production.example
+project/uploads/*
+!project/uploads/.gitkeep
+*.log
+*.tsbuildinfo
+.claude/
+design/

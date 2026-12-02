@@ -1,0 +1,40 @@
+# Render.com blueprint: New + -> Blueprint -> choose this repository.
+services:
+  - type: web
+    name: hekaya-api
+    runtime: docker
+    plan: free
+    rootDir: project
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: hekaya-db, property: connectionString }
+      - key: REDIS_HOST
+        fromService: { type: keyvalue, name: hekaya-redis, property: host }
+      - key: REDIS_PORT
+        fromService: { type: keyvalue, name: hekaya-redis, property: port }
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: NODE_ENV
+        value: production
+      - key: SEED
+        value: "true"
+      # asked once in the dashboard, never stored in git
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+  - type: keyvalue
+    name: hekaya-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: hekaya-db
+    plan: free
+    databaseName: hekaya
