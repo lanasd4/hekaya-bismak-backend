@@ -9,6 +9,8 @@
 
 ## التشغيل
 
+تُشغَّل الأوامر من داخل مجلد `project`.
+
 ```bash
 npm test                          # unit
 npm run infra:up                  # PostgreSQL + Redis + Mailpit

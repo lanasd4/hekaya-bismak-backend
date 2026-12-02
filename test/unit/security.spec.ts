@@ -1,8 +1,8 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { SessionsService } from '../../src/auth/sessions.service';
-import { RolesGuard } from '../../src/common/guards/roles.guard';
-import { AccountService } from '../../src/users/account.service';
+import { SessionsService } from '../../project/src/auth/sessions.service';
+import { RolesGuard } from '../../project/src/common/guards/roles.guard';
+import { AccountService } from '../../project/src/users/account.service';
 
 const context = (role?: string) =>
   ({ getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => ({ user: role ? { role } : undefined }) }) }) as never;

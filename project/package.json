@@ -22,8 +22,8 @@
     "db:init": "prisma migrate deploy",
     "verify": "prisma validate && prisma generate && nest build",
     "smoke": "node scripts/smoke-test.js",
-    "test": "jest --testRegex \"test/unit/.*.spec.ts$\"",
-    "test:e2e": "jest --testRegex \"test/e2e/.*.e2e-spec.ts$\" --runInBand --testTimeout 30000"
+    "test": "jest --selectProjects unit",
+    "test:e2e": "jest --selectProjects e2e --runInBand --testTimeout 30000"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -76,15 +76,55 @@
     "typescript": "^5.6.3"
   },
   "jest": {
-    "testEnvironment": "node",
-    "transform": {
-      "^.+.ts$": "ts-jest"
-    },
-    "moduleFileExtensions": [
-      "js",
-      "json",
-      "ts"
-    ],
-    "rootDir": "."
+    "projects": [
+      {
+        "rootDir": "..",
+        "testEnvironment": "node",
+        "moduleFileExtensions": [
+          "js",
+          "json",
+          "ts"
+        ],
+        "modulePaths": [
+          "<rootDir>/project/node_modules"
+        ],
+        "transform": {
+          "^.+.ts$": [
+            "<rootDir>/project/node_modules/ts-jest",
+            {
+              "tsconfig": "<rootDir>/project/tsconfig.spec.json"
+            }
+          ]
+        },
+        "displayName": "unit",
+        "testMatch": [
+          "<rootDir>/test/unit/**/*.spec.ts"
+        ]
+      },
+      {
+        "rootDir": "..",
+        "testEnvironment": "node",
+        "moduleFileExtensions": [
+          "js",
+          "json",
+          "ts"
+        ],
+        "modulePaths": [
+          "<rootDir>/project/node_modules"
+        ],
+        "transform": {
+          "^.+.ts$": [
+            "<rootDir>/project/node_modules/ts-jest",
+            {
+              "tsconfig": "<rootDir>/project/tsconfig.spec.json"
+            }
+          ]
+        },
+        "displayName": "e2e",
+        "testMatch": [
+          "<rootDir>/test/e2e/**/*.e2e-spec.ts"
+        ]
+      }
+    ]
   }
 }

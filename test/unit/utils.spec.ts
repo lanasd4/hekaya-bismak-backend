@@ -1,12 +1,12 @@
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { toDiskPath, verifyUploads } from '../../src/common/files/upload.util';
-import { money } from '../../src/common/money';
-import { buildMeta } from '../../src/common/types';
-import { giftCode, linkCode } from '../../src/common/utils/crypto.util';
-import { addMonths } from '../../src/common/utils/query.util';
-import { cleanText, renderScript } from '../../src/common/utils/template.util';
+import { toDiskPath, verifyUploads } from '../../project/src/common/files/upload.util';
+import { money } from '../../project/src/common/money';
+import { buildMeta } from '../../project/src/common/types';
+import { giftCode, linkCode } from '../../project/src/common/utils/crypto.util';
+import { addMonths } from '../../project/src/common/utils/query.util';
+import { cleanText, renderScript } from '../../project/src/common/utils/template.util';
 
 describe('story script engine', () => {
   it('fills the names and picks the Arabic form by gender', () => {

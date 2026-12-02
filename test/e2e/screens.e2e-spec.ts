@@ -89,14 +89,16 @@ describe('screen endpoints', () => {
 
   it('sells a family plan with a monthly quota shared by the children', async () => {
     const plan = (await call('GET', '/plans')).data.find((p: { code: string }) => p.code === 'family-monthly');
-    const before = (await call('GET', '/credits/balance', parent)).data.remaining;
-    const childId = (await call('GET', '/children', parent)).data[0].id;
-    expect((await call('POST', '/orders', parent, { items: [{ planId: plan.id, childId }] })).status).toBe(400);
+    // a new family each run: buying again only extends an existing subscription
+    const account = { email: `family-${Date.now()}@test.local`, password: 'E2e-Password-123', name: 'E2E Family', role: 'parent' };
+    const parent = (await call('POST', '/auth/register', undefined, account)).data.accessToken;
+    const child = (await call('POST', '/children', parent, { name: 'Sami', birthYear: new Date().getUTCFullYear() - 6, gender: 'boy', parentalConsent: true })).data;
+    expect((await call('POST', '/orders', parent, { items: [{ planId: plan.id, childId: child.id }] })).status).toBe(400);
 
     const order = (await call('POST', '/orders', parent, { items: [{ planId: plan.id }] })).data;
     expect((await call('POST', `/orders/${order.id}/pay`, parent, {})).status).toBe(200);
 
-    expect((await call('GET', '/credits/balance', parent)).data.remaining).toBe(before + 4);
+    expect((await call('GET', '/credits/balance', parent)).data.remaining).toBe(4);
     const summary = (await call('GET', '/library/summary', parent)).data;
     expect(summary.plan.isFamily).toBe(true);
     expect(summary.monthlyQuota).toMatchObject({ used: 0, granted: 4 });

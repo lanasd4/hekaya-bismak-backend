@@ -1,0 +1,79 @@
+# Pipeline: build + unit tests -> API tests with PostgreSQL and Redis -> Docker image -> deploy
+stages: [build, test, package, deploy]
+
+default:
+  image: node:22-bookworm-slim
+  cache:
+    key:
+      files: [project/package-lock.json]
+    paths: [.npm/]
+
+.node:
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq openssl curl > /dev/null
+    - cd project
+    - npm ci --cache ../.npm --prefer-offline
+    - npx prisma generate
+
+build_and_unit:
+  extends: .node
+  stage: build
+  variables:
+    JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+  script:
+    - npm run build
+    - npm test
+
+api_tests:
+  extends: .node
+  stage: test
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+    - name: redis:7-alpine
+      alias: redis
+  variables:
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: hekaya
+    DATABASE_URL: postgresql://postgres:postgres@postgres:5432/hekaya?schema=public
+    JWT_SECRET: ci-only-secret-not-used-anywhere-else-0123456789
+    REDIS_HOST: redis
+    PORT: "3000"
+    API_URL: http://localhost:3000
+  script:
+    - npm run build
+    - npm run db:init
+    - npm run db:seed
+    # the server is restarted between suites because rate limits live in its memory
+    - |
+      for suite in test:e2e smoke test:concurrency; do
+        node dist/main.js > server.log 2>&1 & pid=$!
+        curl -s --retry 30 --retry-delay 1 --retry-connrefused $API_URL/health
+        npm run $suite
+        kill $pid; wait $pid || true
+      done
+  artifacts:
+    when: on_failure
+    paths: [project/server.log]
+
+docker_image:
+  stage: package
+  image: docker:27
+  services: [docker:27-dind]
+  cache: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$CI_REGISTRY_IMAGE:latest" project
+    - docker push --all-tags "$CI_REGISTRY_IMAGE"
+
+# Runs only after the CI/CD variable RENDER_DEPLOY_HOOK is added (Render -> service -> Settings -> Deploy Hook)
+deploy:
+  stage: deploy
+  image: curlimages/curl:8.11.1
+  cache: []
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $RENDER_DEPLOY_HOOK
+  script:
+    - curl -fsS -X POST "$RENDER_DEPLOY_HOOK"

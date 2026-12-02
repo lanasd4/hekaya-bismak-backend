@@ -6,12 +6,23 @@
 | Swagger | [swagger.json](swagger.json) (والنسخة الحية على `/docs`) |
 | Project Overview | [docs/Project_Overview.md](docs/Project_Overview.md) |
 | Database Design (ERD) | [docs/erd.svg](docs/erd.svg) |
-| Testing | [project/test](project/test/README.md) |
-| CI/CD | [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| Testing | [test](test/README.md) |
+| CI/CD | [.gitlab-ci.yml](.gitlab-ci.yml) |
 | Project Code | [project](project) |
 | Performance Optimization | [docs/Performance_Optimization.md](docs/Performance_Optimization.md) |
 | Role & Permission Design | [docs/roles-permissions.svg](docs/roles-permissions.svg) |
 | AI Tools | [docs/AI_Tools.md](docs/AI_Tools.md) |
+| القرارات الهندسية | [docs/Engineering_Decisions.md](docs/Engineering_Decisions.md) |
+
+## البنية
+
+```
+docs/            المخططات وملفات التوثيق
+project/         الكود المصدري (src, prisma, Docker)
+test/            اختبارات unit و e2e
+swagger.json     توثيق الـ API
+.gitlab-ci.yml   البناء والاختبار والنشر
+```
 
 ## التشغيل
 
