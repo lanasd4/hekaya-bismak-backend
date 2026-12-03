@@ -26,8 +26,6 @@ services:
         sync: false
       - key: DEMO_PASSWORD
         sync: false
-      - key: PUBLIC_API_URL
-        sync: false
   - type: keyvalue
     name: hekaya-redis
     plan: free

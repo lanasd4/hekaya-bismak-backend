@@ -24,6 +24,13 @@ swagger.json     توثيق الـ API
 .gitlab-ci.yml   البناء والاختبار والنشر
 ```
 
+## النسخة المنشورة
+
+- API: https://hekaya-api-6e46.onrender.com
+- Swagger: https://hekaya-api-6e46.onrender.com/docs
+
+الخطة المجانية تُنيم السيرفر عند الخمول، فأول طلب قد يتأخر دقيقة.
+
 ## التشغيل
 
 المطلوب: Node.js 22 و Docker Desktop.

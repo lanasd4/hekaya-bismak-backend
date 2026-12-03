@@ -12,6 +12,12 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 
 async function bootstrap() {
+  // Render tells the service its real address: it wins over a hand-typed value, and is used for story links / QR codes
+  if (process.env.RENDER_EXTERNAL_URL) {
+    process.env.PUBLIC_API_URL = process.env.RENDER_EXTERNAL_URL;
+    process.env.PUBLIC_BASE_URL ||= process.env.RENDER_EXTERNAL_URL;
+  }
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true }); // rawBody: payment webhook signature
 
   // Needed so the Throttler sees the real client IP behind a proxy / load balancer
