@@ -34,7 +34,7 @@
 
 **Modular Monolith** بإطار NestJS: وحدة لكل ميزة، وداخلها Controller (استقبال الطلب) ثم Service (المنطق) ثم Prisma (البيانات). الطبقات المشتركة (guards, pipes, filters, interceptors) في `src/common`.
 
-التقنيات: NestJS 11، Prisma 6، PostgreSQL 16، Redis 7 مع BullMQ، Swagger، Jest، Docker، GitLab CI.
+التقنيات: NestJS 11، Prisma 6، PostgreSQL 16، Redis 7 مع BullMQ، Swagger، Jest، Docker، GitHub Actions.
 
 شكل الرد موحد: `{ success, data, meta? }` أو `{ success: false, statusCode, error, message }`.
 

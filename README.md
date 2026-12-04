@@ -7,7 +7,7 @@
 | Project Overview | [docs/Project_Overview.md](docs/Project_Overview.md) |
 | Database Design (ERD) | [docs/erd.svg](docs/erd.svg) |
 | Testing | [test](test/README.md) |
-| CI/CD | [.gitlab-ci.yml](.gitlab-ci.yml) |
+| CI/CD | [.github/workflows/ci.yml](.github/workflows/ci.yml) (ونسخة GitLab: [.gitlab-ci.yml](.gitlab-ci.yml)) |
 | Project Code | [project](project) |
 | Performance Optimization | [docs/Performance_Optimization.md](docs/Performance_Optimization.md) |
 | Role & Permission Design | [docs/roles-permissions.svg](docs/roles-permissions.svg) |
@@ -21,7 +21,8 @@ docs/            المخططات وملفات التوثيق
 project/         الكود المصدري (src, prisma, Docker)
 test/            اختبارات unit و e2e
 swagger.json     توثيق الـ API
-.gitlab-ci.yml   البناء والاختبار والنشر
+.github/         البناء والاختبار والنشر (GitHub Actions)
+.gitlab-ci.yml   النسخة المقابلة لـ GitLab
 ```
 
 ## النسخة المنشورة
