@@ -5,7 +5,7 @@
 | System Design | [docs/system-design.svg](docs/system-design.svg) |
 | Swagger | [swagger.json](swagger.json) (والنسخة الحية على `/docs`) |
 | Project Overview | [docs/Project_Overview.md](docs/Project_Overview.md) |
-| Database Design (ERD) | [docs/erd.svg](docs/erd.svg) |
+| Database Design (ERD) | [الشرح والمخططات المبسطة](docs/Database_Design.md) ثم [المخطط الكامل](docs/erd.svg) |
 | Testing | [test](test/README.md) |
 | CI/CD | [.github/workflows/ci.yml](.github/workflows/ci.yml) (ونسخة GitLab: [.gitlab-ci.yml](.gitlab-ci.yml)) |
 | Project Code | [project](project) |
