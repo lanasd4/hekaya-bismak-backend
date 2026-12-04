@@ -6,6 +6,7 @@ import { GiftStatus } from '../common/enums';
 import { deleteStoredFile } from '../common/files/upload.util';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings/settings.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -44,6 +45,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private subscriptions: SubscriptionsService,
     private sessions: SessionsService,
     private orders: OrdersService,
+    private settings: SettingsService,
   ) {
     super();
   }
@@ -80,7 +82,8 @@ export class MaintenanceProcessor extends WorkerHost {
    * fields snapshot of the requests is wiped.
    */
   private async purgeDeletedChildren(): Promise<number> {
-    const cutoff = new Date(Date.now() - 30 * DAY_MS);
+    const { childDataRetentionDays } = await this.settings.get();
+    const cutoff = new Date(Date.now() - childDataRetentionDays * DAY_MS);
     const children = await this.prisma.child.findMany({ where: { deletedAt: { lt: cutoff } }, select: { id: true, eraseContent: true }, take: 100 });
     for (const c of children) {
       const files: (string | null)[] = [];

@@ -597,6 +597,7 @@ model Story {
   isFavorite      Boolean   @default(false) @map("is_favorite")
   lastPositionSeconds Int   @default(0) @map("last_position_seconds") // resume where the child stopped
   lastPlayedAt    DateTime? @map("last_played_at") @db.Timestamptz(6)
+  linkDisabled    Boolean   @default(false) @map("link_disabled") // an admin stopped the public link / QR
   linkCode        String?   @unique @map("link_code") // short public code: https://<host>/l/<code> (the QR on the story page)
   publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -733,4 +734,13 @@ model Notification {
   @@index([userId, readAt, createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+// Platform switches of the admin settings screen
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("system_settings")
 }

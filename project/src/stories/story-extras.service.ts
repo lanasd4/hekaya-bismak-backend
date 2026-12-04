@@ -71,12 +71,12 @@ export class StoryExtrasService {
     const s = await this.prisma.story.findUnique({
       where: { linkCode: code },
       select: {
-        id: true, title: true, durationSeconds: true, coverPath: true, audioPath: true, status: true,
+        id: true, title: true, durationSeconds: true, coverPath: true, audioPath: true, status: true, linkDisabled: true,
         chapters: { select: { position: true, title: true, startSeconds: true }, orderBy: { position: 'asc' } },
         request: { select: { narrator: { select: { displayName: true } } } },
       },
     });
-    if (!s || s.status !== StoryStatus.PUBLISHED) throw new NotFoundException('This link is not valid');
+    if (!s || s.linkDisabled || s.status !== StoryStatus.PUBLISHED) throw new NotFoundException('This link is not valid');
     return s;
   }
 

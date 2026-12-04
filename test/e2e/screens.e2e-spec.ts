@@ -104,6 +104,38 @@ describe('screen endpoints', () => {
     expect(summary.monthlyQuota).toMatchObject({ used: 0, granted: 4 });
   });
 
+  it('serves the dashboard overview and tables to the admin only', async () => {
+    for (const path of ['/admin/overview', '/admin/overview?period=week', '/admin/overview?period=year', '/admin/story-requests?type=family', '/admin/stories?linkStatus=active', '/admin/accounts?type=school', '/admin/subscriptions?search=a', '/admin/gifts', '/admin/plans?type=school', '/admin/settings']) {
+      expect([path, (await call('GET', path, admin)).status]).toEqual([path, 200]);
+      expect([path, (await call('GET', path, parent)).status]).toEqual([path, 403]);
+    }
+    const overview = (await call('GET', '/admin/overview', admin)).data;
+    expect(overview).toHaveProperty('listening.completionRate');
+    const account = (await call('GET', '/admin/accounts?search=parent@hekaya', admin)).data[0];
+    expect(account).toHaveProperty('credits.remaining');
+    expect(account).not.toHaveProperty('passwordHash');
+  });
+
+  it('sends an announcement to parents', async () => {
+    const res = await call('POST', '/admin/announcements', admin, { title: 'E2E notice', body: 'Hello families', audience: 'parents' });
+    expect(res.data.recipients).toBeGreaterThan(0);
+    expect((await call('GET', '/notifications', parent)).text).toContain('E2E notice');
+  });
+
+  it('turns gifting off and on again', async () => {
+    const plan = (await call('GET', '/plans')).data.find((p: { code: string }) => p.code === 'single');
+    const gift = { items: [{ planId: plan.id, gift: { recipientName: 'A friend' } }] };
+    await call('PATCH', '/admin/settings', admin, { allowStoryGifting: false });
+    expect((await call('POST', '/orders', parent, gift)).status).toBe(403);
+    await call('PATCH', '/admin/settings', admin, { allowStoryGifting: true });
+    expect((await call('POST', '/orders', parent, gift)).status).toBe(201);
+  });
+
+  it('deletes an unused package', async () => {
+    const created = (await call('POST', '/manage/plans', admin, { code: `e2e-${Date.now()}`, kind: 'single_story', name: 'E2E plan', price: 1 })).data;
+    expect((await call('DELETE', `/admin/plans/${created.id}`, admin)).data.deleted).toBe(true);
+  });
+
   it('publishes the privacy policy', async () => {
     expect((await call('GET', '/privacy')).data.deletedChildPurgeDays).toBe(30);
   });

@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { CreateAddressDto, CreateOrderDto, OrderItemDto, OrdersQueryDto } from './dto/order.dto';
 import { PaymentProvider } from './payment.provider';
+import { SettingsService } from '../common/settings/settings.service';
 
 const CREDIT_VALIDITY_DAYS = () => Number(process.env.CREDIT_VALIDITY_DAYS ?? 365);
 const GIFT_VALIDITY_DAYS = () => Number(process.env.GIFT_VALIDITY_DAYS ?? 365);
@@ -41,6 +42,7 @@ export class OrdersService {
     private subscriptions: SubscriptionsService,
     private notifications: NotificationsService,
     private provider: PaymentProvider,
+    private settings: SettingsService,
   ) {}
 
   // ------------------------------ shipping addresses ------------------------------
@@ -67,6 +69,8 @@ export class OrdersService {
   async create(user: AuthUser, dto: CreateOrderDto) {
     const allowed = ALLOWED[user.role];
     if (!allowed) throw new ForbiddenException('This account type cannot place orders');
+
+    if (dto.items.some((i) => i.gift) && !(await this.settings.get()).allowStoryGifting) throw new ForbiddenException('Gifting is currently turned off');
 
     const planIds = [...new Set(dto.items.map((i) => i.planId))];
     const plans = await this.prisma.pricingPlan.findMany({ where: { id: { in: planIds }, isActive: true } });

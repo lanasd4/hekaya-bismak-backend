@@ -68,9 +68,9 @@ export class PrintService {
   async resolve(token: string) {
     const card = await this.prisma.printCard.findUnique({
       where: { qrToken: token },
-      select: { id: true, status: true, revokedAt: true, story: { select: { id: true, title: true, durationSeconds: true, coverPath: true, audioPath: true, status: true } } },
+      select: { id: true, status: true, revokedAt: true, story: { select: { id: true, title: true, durationSeconds: true, coverPath: true, audioPath: true, status: true, linkDisabled: true } } },
     });
-    if (!card || card.revokedAt || card.status === PrintStatus.AWAITING_PAYMENT || card.status === PrintStatus.CANCELLED || card.story.status !== StoryStatus.PUBLISHED) {
+    if (!card || card.revokedAt || card.status === PrintStatus.AWAITING_PAYMENT || card.status === PrintStatus.CANCELLED || card.story.linkDisabled || card.story.status !== StoryStatus.PUBLISHED) {
       throw new NotFoundException('This code is not valid');
     }
     return card;

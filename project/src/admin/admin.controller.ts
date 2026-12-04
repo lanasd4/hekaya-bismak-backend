@@ -29,8 +29,6 @@ export class AdminController {
   @Get('users') users(@Query() q: AdminUsersQueryDto) { return this.admin.listUsers(q); }
 
   @Get('orders') orders(@Query() q: PaginationDto) { return this.admin.listOrders(q); }
-  @Get('subscriptions') subscriptions(@Query() q: PaginationDto) { return this.admin.listSubscriptions(q); }
-  @Get('gifts') gifts(@Query() q: PaginationDto) { return this.admin.listGifts(q); }
 
   // Narrator / editor accounts
   @Post('staff') createStaff(@Body() dto: CreateStaffDto) { return this.admin.createStaff(dto); }

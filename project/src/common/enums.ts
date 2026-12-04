@@ -75,6 +75,7 @@ export type ListenVia = (typeof ListenVia)[keyof typeof ListenVia];
 // notifications.type
 export const NotificationType = {
   ORDER_PAID: 'order_paid',
+  ANNOUNCEMENT: 'announcement',
   REQUEST_SUBMITTED: 'request_submitted', // staff: new work in the queue
   SCRIPT_APPROVED: 'script_approved', // narrator: your recording job is ready
   AUDIO_SUBMITTED: 'audio_submitted', // editor: audio waiting for review

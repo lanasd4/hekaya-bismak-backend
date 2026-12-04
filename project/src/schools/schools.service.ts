@@ -111,7 +111,7 @@ export class SchoolsService {
       select: {
         name: true,
         organization: { select: { name: true, status: true } },
-        stories: { where: { story: { status: StoryStatus.PUBLISHED } }, select: { story: { select: { id: true, title: true, durationSeconds: true } } }, orderBy: { assignedAt: 'desc' } },
+        stories: { where: { story: { status: StoryStatus.PUBLISHED, linkDisabled: false } }, select: { story: { select: { id: true, title: true, durationSeconds: true } } }, orderBy: { assignedAt: 'desc' } },
       },
     });
     if (!c || c.organization.status !== OrgStatus.ACTIVE) throw new NotFoundException('This link is not valid');

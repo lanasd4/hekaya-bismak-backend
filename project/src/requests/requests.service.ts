@@ -6,6 +6,7 @@ import { AuthUser, buildMeta, Tx, TX_OPTIONS } from '../common/types';
 import { cleanText, PersonalizationFields, renderScript } from '../common/utils/template.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings/settings.service';
 import { CreateRequestDto, RequestsQueryDto } from './dto/request.dto';
 
 const currentYear = () => new Date().getUTCFullYear();
@@ -39,6 +40,7 @@ export class RequestsService {
     private prisma: PrismaService,
     private credits: CreditsService,
     private notifications: NotificationsService,
+    private settings: SettingsService,
   ) {}
 
   create(user: AuthUser, dto: CreateRequestDto) {
@@ -168,7 +170,9 @@ export class RequestsService {
    * editors are notified.
    */
   async submit(user: AuthUser, id: number) {
-    const editors = await this.prisma.user.findMany({ where: { role: Role.EDITOR, isBanned: false }, select: { id: true } });
+    // editors always; admins too while "admin alerts" is on
+    const { adminAlerts } = await this.settings.get();
+    const editors = await this.prisma.user.findMany({ where: { role: { in: adminAlerts ? [Role.EDITOR, Role.ADMIN] : [Role.EDITOR] }, isBanned: false }, select: { id: true } });
     const created = await this.prisma.$transaction(async (tx) => {
       const req = await tx.storyRequest.findFirst({ where: { id, ownerId: user.id }, include: { template: { select: { body: true, title: true } } } });
       if (!req) throw new NotFoundException('Request not found');

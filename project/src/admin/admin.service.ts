@@ -95,14 +95,4 @@ export class AdminService {
     const args = { skip: (q.page - 1) * q.limit, take: q.limit, orderBy: { createdAt: 'desc' as const } };
     return this.page(q, this.prisma.order.findMany({ ...args, select: { id: true, status: true, total: true, currency: true, createdAt: true, paidAt: true, user: { select: { id: true, name: true, role: true } } } }), this.prisma.order.count());
   }
-
-  listSubscriptions(q: PaginationDto) {
-    const args = { skip: (q.page - 1) * q.limit, take: q.limit, orderBy: { id: 'desc' as const } };
-    return this.page(q, this.prisma.subscription.findMany({ ...args, select: { id: true, status: true, currentPeriodEnd: true, plan: { select: { code: true, name: true } }, user: { select: { id: true, name: true } } } }), this.prisma.subscription.count());
-  }
-
-  listGifts(q: PaginationDto) {
-    const args = { skip: (q.page - 1) * q.limit, take: q.limit, orderBy: { id: 'desc' as const } };
-    return this.page(q, this.prisma.giftCard.findMany({ ...args, select: { id: true, status: true, expiresAt: true, plan: { select: { code: true, name: true } }, purchaser: { select: { id: true, name: true } } } }), this.prisma.giftCard.count());
-  }
 }

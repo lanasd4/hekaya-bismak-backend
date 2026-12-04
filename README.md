@@ -27,6 +27,8 @@ swagger.json     توثيق الـ API
 
 ## النسخة المنشورة
 
+المنشورة على Render تُبنى من مستودع GitLab، وقد تكون أقدم من هذا المستودع.
+
 - API: https://hekaya-api-6e46.onrender.com
 - Swagger: https://hekaya-api-6e46.onrender.com/docs
 

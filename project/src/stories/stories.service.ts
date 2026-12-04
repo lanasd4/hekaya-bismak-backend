@@ -6,6 +6,7 @@ import { linkCode, randomToken, sha256 } from '../common/utils/crypto.util';
 import { addDays } from '../common/utils/query.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings/settings.service';
 import { LibraryQueryDto, ListenDto, RateDto } from './dto/story.dto';
 
 const card = {
@@ -29,6 +30,7 @@ export class StoriesService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    private settings: SettingsService,
   ) {}
 
   // ------------------------------ library (service 101) ------------------------------
@@ -75,7 +77,8 @@ export class StoriesService {
       const cur = await this.prisma.story.findUniqueOrThrow({ where: { id: storyId }, select: { linkCode: true } });
       if (cur.linkCode) return cur.linkCode;
       try {
-        await this.prisma.story.updateMany({ where: { id: storyId, linkCode: null }, data: { linkCode: linkCode() } });
+        const { autoActivateQr } = await this.settings.get();
+        await this.prisma.story.updateMany({ where: { id: storyId, linkCode: null }, data: { linkCode: linkCode(), ...(autoActivateQr ? {} : { linkDisabled: true }) } });
       } catch (e) {
         if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e; // code collision: try another
       }
@@ -194,9 +197,9 @@ export class StoriesService {
   async resolveShare(token: string) {
     const share = await this.prisma.storyShare.findUnique({
       where: { tokenHash: sha256(token) },
-      select: { id: true, expiresAt: true, revokedAt: true, story: { select: { id: true, title: true, durationSeconds: true, coverPath: true, status: true } } },
+      select: { id: true, expiresAt: true, revokedAt: true, story: { select: { id: true, title: true, durationSeconds: true, coverPath: true, status: true, linkDisabled: true } } },
     });
-    if (!share || share.revokedAt || share.expiresAt < new Date() || share.story.status !== StoryStatus.PUBLISHED) {
+    if (!share || share.revokedAt || share.expiresAt < new Date() || share.story.linkDisabled || share.story.status !== StoryStatus.PUBLISHED) {
       throw new NotFoundException('This link is invalid or has expired');
     }
     return share;
