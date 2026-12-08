@@ -57,7 +57,7 @@ export class LibraryService {
       orderBy: { createdAt: 'desc' },
       take: 500, // a family library: hundreds at most
       select: {
-        id: true, status: true, durationMinutes: true, createdAt: true,
+        id: true, status: true, failedStage: true, durationMinutes: true, createdAt: true,
         child: { select: { id: true, name: true } },
         template: { select: { title: true, category: { select: { name: true, nameEn: true } } } },
         narrator: { select: { id: true, displayName: true } },
@@ -70,7 +70,16 @@ export class LibraryService {
 
     let cards = rows.map((r) => {
       const published = r.story?.status === StoryStatus.PUBLISHED;
-      const phase = r.status === RequestStatus.DRAFT ? 1 : r.status === RequestStatus.SCRIPT_REVIEW ? 2 : r.status === RequestStatus.RECORDING ? 3 : r.status === RequestStatus.AUDIO_REVIEW ? 4 : r.story?.coverPath ? 6 : 5;
+      // 1 draft | 2 queued / writing the script | 3 script review | 4 making audio + cover | 5 final review | 6 published
+      const stageOf = (st: string) => (st === 'script' ? 2 : 4);
+      const phase =
+        r.status === RequestStatus.DRAFT ? 1
+        : r.status === RequestStatus.PENDING || r.status === RequestStatus.GENERATING_SCRIPT ? 2
+        : r.status === RequestStatus.SCRIPT_REVIEW ? 3
+        : r.status === RequestStatus.GENERATING_MEDIA ? 4
+        : r.status === RequestStatus.MEDIA_REVIEW ? 5
+        : r.status === RequestStatus.PUBLISHED ? 6
+        : stageOf(r.failedStage ?? 'script'); // failed: stays on the stage that failed
       const title = r.story?.title ?? `${r.child?.name ?? ''} - ${r.template.title}`.replace(/^ - /, '');
       return {
         requestId: r.id,

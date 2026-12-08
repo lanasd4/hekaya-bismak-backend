@@ -112,12 +112,12 @@ export class DashboardService {
     const [rows, total] = await Promise.all([
       this.prisma.storyRequest.findMany({
         where, ...paging(q), orderBy: { createdAt: 'desc' },
-        select: { id: true, status: true, createdAt: true, classroomId: true, owner: { select: { name: true } }, child: { select: { name: true } }, classroom: { select: { name: true } }, template: { select: { title: true } }, narrator: { select: { displayName: true } }, story: { select: { id: true, linkCode: true, linkDisabled: true } } },
+        select: { id: true, status: true, kind: true, failedStage: true, failureReason: true, createdAt: true, classroomId: true, owner: { select: { name: true } }, child: { select: { name: true } }, classroom: { select: { name: true } }, template: { select: { title: true } }, narrator: { select: { displayName: true } }, story: { select: { id: true, linkCode: true, linkDisabled: true } } },
       }),
       this.prisma.storyRequest.count({ where }),
     ]);
     const data = rows.map((r) => ({
-      id: r.id, status: r.status, createdAt: r.createdAt, type: r.classroomId ? 'school' : 'family',
+      id: r.id, status: r.status, kind: r.kind, failedStage: r.failedStage, failureReason: r.failureReason, createdAt: r.createdAt, type: r.kind === 'sample' ? 'sample' : r.classroomId ? 'school' : 'family',
       customer: r.owner.name, beneficiary: r.classroom?.name ?? mask(r.child?.name, hideChildNames),
       storyTitle: r.template.title, narrator: r.narrator.displayName,
       storyId: r.story?.id ?? null, qrCode: r.story?.linkCode ?? null, linkActive: r.story ? !r.story.linkDisabled : null,

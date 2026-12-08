@@ -1,8 +1,14 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { deleteStoredFile } from '../common/files/upload.util';
-import { DeliveryStatus, NotificationType, RequestStatus, ReviewStage, Role, StoryStatus, Verdict } from '../common/enums';
+import { promises as fs } from 'fs';
+import { basename, join } from 'path';
+import { AppCache } from '../common/cache/app-cache.service';
+import { MAX_REGENERATIONS, MAX_RETRIES } from '../common/config/automation.config';
+import { deleteStoredFile, toDiskPath } from '../common/files/upload.util';
+import { DeliveryStatus, FailedStage, NotificationType, RequestKind, RequestStatus, ReviewStage, StoryStatus, Verdict } from '../common/enums';
 import { AuthUser, buildMeta, TX_OPTIONS } from '../common/types';
+import { renderScript, PersonalizationFields } from '../common/utils/template.util';
+import { CreditsService } from '../credits/credits.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueQueryDto } from './dto/production.dto';
@@ -10,6 +16,11 @@ import { QueueQueryDto } from './dto/production.dto';
 const queueSelect = {
   id: true,
   status: true,
+  kind: true,
+  failedStage: true,
+  failureReason: true,
+  attempts: true,
+  claimedAt: true,
   durationMinutes: true,
   locale: true,
   submittedAt: true,
@@ -19,36 +30,32 @@ const queueSelect = {
 } satisfies Prisma.StoryRequestSelect;
 
 /**
- * The production line:  script_review --(editor approves script)--> recording --(narrator uploads audio)-->
- * audio_review --(editor approves)--> ready.  A rejected audio goes back to `recording`.
- * Every transition is a conditional UPDATE (`where status = <expected>`), so two staff members clicking at the same
- * time cannot move a request twice. Every decision is appended to quality_reviews (who / when / why).
+ * The production line (the automation does the generating, people review):
+ *
+ *   pending -> generating_script -> script_review -> generating_media -> media_review -> published
+ *                                       |  regenerate: back to pending      |  reject: back to generating_media
+ *   failed (with the stage and the reason) -> retry -> the stage that failed        cancelled (credit returned)
+ *
+ * Every transition is a conditional UPDATE (`where status = <expected>`), so two reviewers clicking at the same time
+ * cannot move a request twice. Every decision is appended to quality_reviews (who / when / why).
  */
 @Injectable()
 export class ProductionService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    private credits: CreditsService,
+    private cache: AppCache,
   ) {}
 
-  private isEditor = (u: AuthUser) => u.role === Role.EDITOR || u.role === Role.ADMIN;
+  // ------------------------------ queue and detail ------------------------------
 
-  private async narratorOf(user: AuthUser) {
-    const n = await this.prisma.narrator.findUnique({ where: { userId: user.id } });
-    if (!n) throw new ForbiddenException('This account has no narrator profile');
-    return n;
-  }
-
-  // ------------------------------ queues ------------------------------
-
-  async queue(user: AuthUser, q: QueueQueryDto) {
-    let where: Prisma.StoryRequestWhereInput;
-    if (this.isEditor(user)) {
-      where = { status: q.status ?? { in: [RequestStatus.SCRIPT_REVIEW, RequestStatus.AUDIO_REVIEW] } };
-    } else {
-      const n = await this.narratorOf(user);
-      where = { narratorId: n.id, status: RequestStatus.RECORDING }; // a narrator only sees HIS recording jobs
-    }
+  /** Every reviewer sees every request. Default view: what waits for a human (script review, media review, failed). */
+  async queue(q: QueueQueryDto) {
+    const where: Prisma.StoryRequestWhereInput = {
+      status: q.status ?? { in: [RequestStatus.SCRIPT_REVIEW, RequestStatus.MEDIA_REVIEW, RequestStatus.FAILED] },
+      ...(q.kind ? { kind: q.kind } : {}),
+    };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.storyRequest.findMany({ where, select: queueSelect, orderBy: { submittedAt: 'asc' }, skip: (q.page - 1) * q.limit, take: q.limit }),
       this.prisma.storyRequest.count({ where }),
@@ -56,8 +63,8 @@ export class ProductionService {
     return { data, meta: buildMeta(total, q.page, q.limit) };
   }
 
-  /** Staff view of one job: the script, the personalization values and the music. */
-  async job(user: AuthUser, id: number) {
+  /** Reviewer view of one request: the script, the personalization values, the media and the history. */
+  async job(id: number) {
     const r = await this.prisma.storyRequest.findUnique({
       where: { id },
       select: {
@@ -65,21 +72,37 @@ export class ProductionService {
         fields: true,
         dedication: true,
         scriptText: true,
-        music: { select: { id: true, name: true, filePath: true } },
+        regenNote: true,
+        scriptRegens: true,
+        mediaRegens: true,
+        retries: true,
+        audioDuration: true,
+        audioPath: true,
+        coverPath: true,
+        music: { select: { id: true, name: true } },
         artStyle: { select: { id: true, code: true, name: true } },
         coverColor: true,
         nameOnCover: true,
         values: { select: { category: { select: { id: true, name: true, nameEn: true } } } },
         reviews: { select: { stage: true, verdict: true, note: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
-        narrator: { select: { id: true, displayName: true, userId: true } },
+        narrator: { select: { id: true, displayName: true, voiceId: true } },
       },
     });
-    if (!r) throw new NotFoundException('Job not found');
-    if (!this.isEditor(user) && r.narrator.userId !== user.id) throw new NotFoundException('Job not found');
-    return { ...r, values: r.values.map((v) => v.category) };
+    if (!r) throw new NotFoundException('Request not found');
+    const { audioPath, coverPath, ...rest } = r;
+    return {
+      ...rest,
+      values: r.values.map((v) => v.category),
+      media: {
+        audioUrl: audioPath ? `/production/requests/${id}/audio` : null,
+        coverUrl: coverPath ? `/production/requests/${id}/cover` : null,
+        durationSeconds: r.audioDuration,
+      },
+      regenerationsLeft: { script: Math.max(0, MAX_REGENERATIONS() - r.scriptRegens), media: Math.max(0, MAX_REGENERATIONS() - r.mediaRegens) },
+    };
   }
 
-  // ------------------------------ script (editor) ------------------------------
+  // ------------------------------ script review ------------------------------
 
   async editScript(id: number, scriptText: string) {
     const res = await this.prisma.storyRequest.updateMany({ where: { id, status: RequestStatus.SCRIPT_REVIEW }, data: { scriptText } });
@@ -88,88 +111,162 @@ export class ProductionService {
   }
 
   async approveScript(user: AuthUser, id: number, note?: string) {
-    const created = await this.prisma.$transaction(async (tx) => {
-      const flipped = await tx.storyRequest.updateMany({ where: { id, status: RequestStatus.SCRIPT_REVIEW }, data: { status: RequestStatus.RECORDING } });
+    await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.storyRequest.updateMany({
+        where: { id, status: RequestStatus.SCRIPT_REVIEW, scriptText: { not: null } },
+        data: { status: RequestStatus.GENERATING_MEDIA, claimedAt: null, attempts: 0, regenNote: null },
+      });
       if (flipped.count === 0) throw new ConflictException('Request is not waiting for script review');
       await tx.qualityReview.create({ data: { requestId: id, reviewerId: user.id, stage: ReviewStage.SCRIPT, verdict: Verdict.APPROVED, note } });
-      const req = await tx.storyRequest.findUniqueOrThrow({ where: { id }, select: { template: { select: { title: true } }, narrator: { select: { userId: true } } } });
-      return this.notifications.createMany(tx, [
-        { userId: req.narrator.userId, type: NotificationType.SCRIPT_APPROVED, title: 'A new story is ready for recording', body: req.template.title, data: { requestId: id } },
-      ]);
     }, TX_OPTIONS);
-    await this.notifications.dispatch(created);
-    return { message: 'Script approved: sent to the narrator' };
+    return { message: 'Script approved: the audio and the cover are being generated' };
   }
 
-  // ------------------------------ audio (narrator) ------------------------------
-
-  /** Narrator uploads (or re-uploads after a rejection) the recording. */
-  async uploadAudio(user: AuthUser, id: number, file: Express.Multer.File, durationSeconds: number) {
-    const narrator = await this.narratorOf(user);
-    const req = await this.prisma.storyRequest.findFirst({
-      where: { id, narratorId: narrator.id },
-      select: { id: true, ownerId: true, childId: true, fields: true, template: { select: { title: true } }, story: { select: { id: true, audioPath: true } } },
-    });
-    if (!req) throw new NotFoundException('Job not found');
-
-    const childName = String((req.fields as Record<string, unknown>)?.child_name ?? '').slice(0, 40);
-    const title = childName ? `${childName} - ${req.template.title}` : req.template.title;
-    const audioPath = `/uploads/audio/${file.filename}`;
-    const editors = await this.prisma.user.findMany({ where: { role: Role.EDITOR, isBanned: false }, select: { id: true } });
-
-    const created = await this.prisma.$transaction(async (tx) => {
-      const flipped = await tx.storyRequest.updateMany({ where: { id, narratorId: narrator.id, status: RequestStatus.RECORDING }, data: { status: RequestStatus.AUDIO_REVIEW } });
-      if (flipped.count === 0) throw new ConflictException('This job is not waiting for a recording');
-      await tx.story.upsert({
-        where: { requestId: id },
-        create: { requestId: id, ownerId: req.ownerId, childId: req.childId, title, audioPath, durationSeconds },
-        update: { audioPath, durationSeconds, status: StoryStatus.PENDING_REVIEW },
+  /** "Write it again": back to the queue with the reviewer's note. Limited, because every run costs money. */
+  async regenerateScript(user: AuthUser, id: number, note: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.storyRequest.updateMany({
+        where: { id, status: RequestStatus.SCRIPT_REVIEW, scriptRegens: { lt: MAX_REGENERATIONS() } },
+        data: { status: RequestStatus.PENDING, claimedAt: null, attempts: 0, regenNote: note, scriptRegens: { increment: 1 } },
       });
-      return this.notifications.createMany(
-        tx,
-        editors.map((e) => ({ userId: e.id, type: NotificationType.AUDIO_SUBMITTED, title: 'Audio waiting for review', body: title, data: { requestId: id } })),
-      );
+      if (flipped.count === 0) await this.explainNoChange(tx, id, RequestStatus.SCRIPT_REVIEW, 'script review');
+      await tx.qualityReview.create({ data: { requestId: id, reviewerId: user.id, stage: ReviewStage.SCRIPT, verdict: Verdict.REJECTED, note } });
     }, TX_OPTIONS);
-    if (req.story) await deleteStoredFile(req.story.audioPath); // the replaced (rejected) take
-    await this.notifications.dispatch(created);
-    return { message: 'Audio uploaded: waiting for editor review' };
+    return { message: 'Sent back to be written again' };
   }
 
-  // ------------------------------ audio review (editor) ------------------------------
+  // ------------------------------ media review ------------------------------
 
-  async approveAudio(user: AuthUser, id: number, note?: string) {
-    const created = await this.prisma.$transaction(async (tx) => {
-      const flipped = await tx.storyRequest.updateMany({ where: { id, status: RequestStatus.AUDIO_REVIEW }, data: { status: RequestStatus.READY } });
-      if (flipped.count === 0) throw new ConflictException('Request is not waiting for audio review');
-      const story = await tx.story.update({ where: { requestId: id }, data: { status: StoryStatus.PUBLISHED, publishedAt: new Date() } });
-      await tx.qualityReview.create({ data: { requestId: id, reviewerId: user.id, stage: ReviewStage.AUDIO, verdict: Verdict.APPROVED, note } });
-      const req = await tx.storyRequest.findUniqueOrThrow({ where: { id }, select: { ownerId: true, narratorId: true } });
-      await tx.narrator.update({ where: { id: req.narratorId }, data: { completedCount: { increment: 1 } } });
-      await tx.subscriptionDelivery.updateMany({ where: { requestId: id }, data: { status: DeliveryStatus.DELIVERED, deliveredAt: new Date() } });
-      return this.notifications.createMany(tx, [
-        { userId: req.ownerId, type: NotificationType.STORY_READY, title: 'Your story is ready! 🎧', body: story.title, data: { storyId: story.id }, email: true },
-      ]);
-    }, TX_OPTIONS);
-    await this.notifications.dispatch(created);
-    return { message: 'Story published' };
+  /**
+   * Approve = publish. A customer story is created in the owner's library; a sample request becomes an active
+   * sample story of the home page (its files move to the public folder).
+   */
+  async approveMedia(user: AuthUser, id: number, note?: string) {
+    const req = await this.prisma.storyRequest.findUnique({
+      where: { id },
+      select: { status: true, kind: true, ownerId: true, childId: true, narratorId: true, fields: true, locale: true, audioPath: true, coverPath: true, audioDuration: true, template: { select: { title: true, summary: true } } },
+    });
+    if (!req) throw new NotFoundException('Request not found');
+    if (req.status !== RequestStatus.MEDIA_REVIEW || !req.audioPath || !req.coverPath) throw new ConflictException('Request is not waiting for media review');
+
+    const fields = (req.fields ?? {}) as PersonalizationFields;
+    const locale = req.locale as 'ar' | 'en';
+    const duration = req.audioDuration ?? 60;
+    const isSample = req.kind === RequestKind.SAMPLE;
+    const childName = String(fields.child_name ?? '').slice(0, 40);
+    const title = childName ? `${childName} - ${req.template.title}` : req.template.title;
+
+    // sample files become public: move them before the transaction, and back if it fails
+    const moved = isSample ? { audio: await this.toShowcase(req.audioPath), cover: await this.toShowcase(req.coverPath) } : null;
+    let notifications: Awaited<ReturnType<NotificationsService['createMany']>> = [];
+    try {
+      notifications = await this.prisma.$transaction(async (tx) => {
+        const flipped = await tx.storyRequest.updateMany({ where: { id, status: RequestStatus.MEDIA_REVIEW }, data: { status: RequestStatus.PUBLISHED, claimedAt: null } });
+        if (flipped.count === 0) throw new ConflictException('Request is not waiting for media review');
+        await tx.qualityReview.create({ data: { requestId: id, reviewerId: user.id, stage: ReviewStage.AUDIO, verdict: Verdict.APPROVED, note } });
+        await tx.narrator.update({ where: { id: req.narratorId }, data: { completedCount: { increment: 1 } } });
+
+        if (isSample) {
+          await tx.sampleStory.create({
+            data: { title: renderScript(req.template.title, fields, locale), description: renderScript(req.template.summary ?? '', fields, locale) || null, durationSeconds: duration, audioUrl: moved!.audio, coverUrl: moved!.cover },
+          });
+          return [];
+        }
+        const story = await tx.story.upsert({
+          where: { requestId: id },
+          create: { requestId: id, ownerId: req.ownerId, childId: req.childId, title, audioPath: req.audioPath!, coverPath: req.coverPath, durationSeconds: duration, status: StoryStatus.PUBLISHED, publishedAt: new Date() },
+          update: { audioPath: req.audioPath!, coverPath: req.coverPath, durationSeconds: duration, status: StoryStatus.PUBLISHED, publishedAt: new Date() },
+        });
+        await tx.subscriptionDelivery.updateMany({ where: { requestId: id }, data: { status: DeliveryStatus.DELIVERED, deliveredAt: new Date() } });
+        return this.notifications.createMany(tx, [
+          { userId: req.ownerId, type: NotificationType.STORY_READY, title: 'Your story is ready! 🎧', body: story.title, data: { storyId: story.id }, email: true },
+        ]);
+      }, TX_OPTIONS);
+    } catch (e) {
+      if (moved) await this.restoreFromShowcase(req, moved);
+      throw e;
+    }
+    if (isSample) {
+      await this.prisma.storyRequest.update({ where: { id }, data: { audioPath: moved!.audio, coverPath: moved!.cover } });
+      await this.cache.invalidate('samples');
+    }
+    await this.notifications.dispatch(notifications);
+    return { message: isSample ? 'Published as a home page sample' : 'Story published' };
   }
 
-  async rejectAudio(user: AuthUser, id: number, note: string) {
-    const created = await this.prisma.$transaction(async (tx) => {
-      const flipped = await tx.storyRequest.updateMany({ where: { id, status: RequestStatus.AUDIO_REVIEW }, data: { status: RequestStatus.RECORDING } });
-      if (flipped.count === 0) throw new ConflictException('Request is not waiting for audio review');
-      await tx.story.update({ where: { requestId: id }, data: { status: StoryStatus.REJECTED } });
+  /** "Make it again": back to the automation with a note. Limited like the script. */
+  async rejectMedia(user: AuthUser, id: number, note: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.storyRequest.updateMany({
+        where: { id, status: RequestStatus.MEDIA_REVIEW, mediaRegens: { lt: MAX_REGENERATIONS() } },
+        data: { status: RequestStatus.GENERATING_MEDIA, claimedAt: null, attempts: 0, regenNote: note, mediaRegens: { increment: 1 } },
+      });
+      if (flipped.count === 0) await this.explainNoChange(tx, id, RequestStatus.MEDIA_REVIEW, 'media review');
       await tx.qualityReview.create({ data: { requestId: id, reviewerId: user.id, stage: ReviewStage.AUDIO, verdict: Verdict.REJECTED, note } });
-      const req = await tx.storyRequest.findUniqueOrThrow({ where: { id }, select: { narrator: { select: { userId: true } } } });
-      return this.notifications.createMany(tx, [
-        { userId: req.narrator.userId, type: NotificationType.AUDIO_REJECTED, title: 'Please re-record a story', body: note, data: { requestId: id } },
-      ]);
     }, TX_OPTIONS);
-    await this.notifications.dispatch(created);
-    return { message: 'Audio sent back to the narrator' };
+    return { message: 'Sent back to be generated again' };
   }
 
-  // ------------------------------ cover (editor / illustrator) ------------------------------
+  // ------------------------------ failed requests ------------------------------
+
+  /** Retry from the stage that failed. After MAX_RETRIES the request has to be cancelled instead. */
+  async retry(id: number) {
+    const where = { id, status: RequestStatus.FAILED, retries: { lt: MAX_RETRIES() } };
+    const common = { claimedAt: null, attempts: 0, failureReason: null, failedStage: null, retries: { increment: 1 } };
+    const redone = await this.prisma.$transaction(async (tx) => {
+      const script = await tx.storyRequest.updateMany({ where: { ...where, failedStage: FailedStage.SCRIPT }, data: { ...common, status: RequestStatus.PENDING } });
+      if (script.count) return script.count;
+      const media = await tx.storyRequest.updateMany({ where: { ...where, failedStage: FailedStage.MEDIA }, data: { ...common, status: RequestStatus.GENERATING_MEDIA } });
+      return media.count;
+    }, TX_OPTIONS);
+    if (redone === 0) {
+      const r = await this.prisma.storyRequest.findUnique({ where: { id }, select: { status: true, retries: true } });
+      if (!r) throw new NotFoundException('Request not found');
+      if (r.status !== RequestStatus.FAILED) throw new ConflictException('Only a failed request can be retried');
+      throw new ConflictException(`Retried ${r.retries} times already: cancel it so the credit goes back`);
+    }
+    return { message: 'Retrying from the stage that failed' };
+  }
+
+  /** Staff cancel: nothing is lost for the customer, the credit goes back and the owner is told. */
+  async cancel(id: number, reason?: string) {
+    const files: (string | null)[] = [];
+    const notifications = await this.prisma.$transaction(async (tx) => {
+      const req = await tx.storyRequest.findUnique({ where: { id }, select: { ownerId: true, kind: true, creditId: true, audioPath: true, coverPath: true, template: { select: { title: true } }, delivery: { select: { id: true } } } });
+      if (!req) throw new NotFoundException('Request not found');
+      const res = await tx.storyRequest.updateMany({
+        where: { id, status: { in: [RequestStatus.PENDING, RequestStatus.SCRIPT_REVIEW, RequestStatus.MEDIA_REVIEW, RequestStatus.FAILED] } },
+        data: { status: RequestStatus.CANCELLED, claimedAt: null, audioPath: null, coverPath: null },
+      });
+      if (res.count === 0) throw new ConflictException('This request is being generated or is already finished: it cannot be cancelled now');
+      await this.credits.refund(tx, req.creditId);
+      if (req.delivery) await tx.subscriptionDelivery.update({ where: { id: req.delivery.id }, data: { status: DeliveryStatus.SKIPPED } });
+      files.push(req.audioPath, req.coverPath);
+      if (req.kind === RequestKind.SAMPLE) return [];
+      return this.notifications.createMany(tx, [
+        { userId: req.ownerId, type: NotificationType.REQUEST_CANCELLED, title: 'Your story request was cancelled', body: reason ?? (req.creditId ? 'The credit was returned to you.' : req.template.title), data: { requestId: id }, email: true },
+      ]);
+    }, TX_OPTIONS);
+    await Promise.all(files.map((f) => deleteStoredFile(f)));
+    await this.notifications.dispatch(notifications);
+    return { message: 'Request cancelled' };
+  }
+
+  // ------------------------------ preview of the generated media (staff) ------------------------------
+
+  async audioPathForStaff(requestId: number): Promise<string> {
+    const r = await this.prisma.storyRequest.findUnique({ where: { id: requestId }, select: { audioPath: true } });
+    if (!r?.audioPath) throw new NotFoundException('No audio generated yet');
+    return r.audioPath;
+  }
+
+  async coverPathForStaff(requestId: number): Promise<string> {
+    const r = await this.prisma.storyRequest.findUnique({ where: { id: requestId }, select: { coverPath: true } });
+    if (!r?.coverPath) throw new NotFoundException('No cover generated yet');
+    return r.coverPath;
+  }
+
+  // ------------------------------ after publishing ------------------------------
 
   async setCover(storyId: number, file: Express.Multer.File, style?: string) {
     const story = await this.prisma.story.findUnique({ where: { id: storyId }, select: { coverPath: true } });
@@ -195,12 +292,31 @@ export class ProductionService {
     return { message: 'Chapters saved', count: chapters.length };
   }
 
-  /** Staff listening for review: editors/admin any story in review, the narrator only his own recording. */
-  async audioPathForStaff(user: AuthUser, requestId: number): Promise<string> {
-    const story = await this.prisma.story.findUnique({ where: { requestId }, select: { audioPath: true, request: { select: { narrator: { select: { userId: true } } } } } });
-    if (!story) throw new NotFoundException('No audio uploaded yet');
-    if (!this.isEditor(user) && story.request.narrator.userId !== user.id) throw new NotFoundException('No audio uploaded yet');
-    return story.audioPath;
+  // ------------------------------ helpers ------------------------------
+
+  /** A conditional update changed nothing: say why (wrong state, or the regeneration limit was reached). */
+  private async explainNoChange(tx: Prisma.TransactionClient, id: number, expected: string, label: string): Promise<never> {
+    const r = await tx.storyRequest.findUnique({ where: { id }, select: { status: true } });
+    if (!r) throw new NotFoundException('Request not found');
+    if (r.status === expected) throw new ConflictException(`Regeneration limit reached (${MAX_REGENERATIONS()}): approve it or cancel the request`);
+    throw new ConflictException(`Request is not waiting for ${label}`);
   }
 
+  private async toShowcase(path: string): Promise<string> {
+    const from = toDiskPath(path);
+    if (!from) throw new BadRequestException('Invalid file path');
+    const name = basename(from);
+    const to = join(process.cwd(), 'uploads', 'showcase', name);
+    await fs.mkdir(join(process.cwd(), 'uploads', 'showcase'), { recursive: true });
+    await fs.rename(from, to);
+    return `/uploads/showcase/${name}`;
+  }
+
+  private async restoreFromShowcase(req: { audioPath: string | null; coverPath: string | null }, moved: { audio: string; cover: string }) {
+    for (const [original, now] of [[req.audioPath, moved.audio], [req.coverPath, moved.cover]] as const) {
+      const from = toDiskPath(now);
+      const to = original ? toDiskPath(original) : null;
+      if (from && to) await fs.rename(from, to).catch(() => undefined);
+    }
+  }
 }

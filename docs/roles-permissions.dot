@@ -24,9 +24,10 @@ digraph roles {
 <TR><TD ALIGN="LEFT">Orders, credits, addresses, story requests, library</TD><TD>-</TD><TD>own</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
 <TR><TD ALIGN="LEFT">Listen to a private story</TD><TD>-</TD><TD>own</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>all</TD></TR>
 <TR><TD ALIGN="LEFT">Schools, classrooms, class link and cards</TD><TD>-</TD><TD>-</TD><TD>own</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
-<TR><TD ALIGN="LEFT">Production queue</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>assigned</TD><TD>Y</TD></TR>
-<TR><TD ALIGN="LEFT">Review script / audio, chapters, cover</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>-</TD><TD>Y</TD></TR>
-<TR><TD ALIGN="LEFT">Upload recording</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>assigned</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Production queue, script and media review, retry, cancel</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Chapters and cover of a published story</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>Y</TD><TD>Y</TD></TR>
+<TR><TD ALIGN="LEFT">Hand in script, audio, cover (automation key, not a user)</TD><TD>key</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD></TR>
+<TR><TD ALIGN="LEFT">Make a story for a user, make a home page sample</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD></TR>
 <TR><TD ALIGN="LEFT">Story templates</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD><TD>-</TD><TD>Y</TD></TR>
 <TR><TD ALIGN="LEFT">Plans, categories, users, school approval, print queue, dashboard</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>-</TD><TD>Y</TD></TR>
 </TABLE>>];

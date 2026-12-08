@@ -7,7 +7,7 @@ import { money } from '../common/money';
 import { buildMeta } from '../common/types';
 import { detectRequiredFields } from '../common/utils/template.util';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateArtStyleDto, CreateSampleDto, UpdateArtStyleDto, UpdateSampleDto, CreateCategoryDto, CreateInterestDto, CreateMusicDto, CreatePlanDto, CreateTemplateDto, TemplatesQueryDto, UpdateCategoryDto, UpdatePlanDto, UpdateTemplateDto } from './dto/catalog.dto';
+import { CreateArtStyleDto, CreateSampleDto, UpdateArtStyleDto, UpdateSampleDto, CreateCategoryDto, CreateInterestDto, CreateMusicDto, CreatePlanDto, CreateTemplateDto, TemplatesQueryDto, UpdateCategoryDto, UpdatePlanDto, UpdateTemplateDto, UpdateNarratorDto } from './dto/catalog.dto';
 
 const isUniqueError = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
@@ -294,6 +294,21 @@ export class CatalogService {
       return p;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') throw new NotFoundException('Plan not found');
+      throw e;
+    }
+  }
+
+  async updateNarrator(id: number, dto: UpdateNarratorDto) {
+    try {
+      const n = await this.prisma.narrator.update({
+        where: { id },
+        data: { displayName: dto.displayName?.trim(), bio: dto.bio?.trim(), dialect: dto.dialect?.trim(), voiceId: dto.voiceId?.trim(), isActive: dto.isActive },
+        select: { id: true, displayName: true, bio: true, dialect: true, voiceId: true, isActive: true },
+      });
+      await this.cache.invalidate('narrators');
+      return n;
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') throw new NotFoundException('Narrator not found');
       throw e;
     }
   }

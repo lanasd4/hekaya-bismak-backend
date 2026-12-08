@@ -67,7 +67,7 @@ BEGIN
     ALTER TABLE organizations ADD CONSTRAINT org_status_valid CHECK (status IN ('pending','active','suspended'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'requests_status_valid') THEN
-    ALTER TABLE story_requests ADD CONSTRAINT requests_status_valid CHECK (status IN ('draft','script_review','recording','audio_review','ready','cancelled'));
+    ALTER TABLE story_requests ADD CONSTRAINT requests_status_valid CHECK (status IN ('draft','pending','generating_script','script_review','generating_media','media_review','published','failed','cancelled'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'requests_audience_valid') THEN
     ALTER TABLE story_requests ADD CONSTRAINT requests_audience_valid CHECK ((child_id IS NOT NULL)::int + (classroom_id IS NOT NULL)::int <= 1);

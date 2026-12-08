@@ -40,6 +40,7 @@ api_tests:
     REDIS_HOST: redis
     PORT: "3000"
     API_URL: http://localhost:3000
+    AUTOMATION_API_KEY: ci-automation-key-not-used-anywhere-else-0123456789abcdef
   script:
     - npm run build
     - npm run db:init

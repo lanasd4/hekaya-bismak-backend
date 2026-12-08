@@ -5,14 +5,17 @@
  * narrator upload, publishing, library, player extras (favorite / progress / QR / printable card / public short link),
  * orders, admin stats. Node 18+ (global fetch / FormData / Blob). Exit code 0 = everything passed.
  */
+try { require('dotenv').config(); } catch { /* the key can also come from the environment */ }
 const API = process.env.API_URL || 'http://localhost:3000';
+const KEY = process.env.AUTOMATION_API_KEY || '';
+const AUTO = { 'x-automation-key': KEY };
 let pass = 0, fail = 0;
 const results = [];
 const ok = (name, cond, extra = '') => { (cond ? pass++ : fail++); results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '   <-- ' + extra}`); console.log(results[results.length - 1]); return cond; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function call(method, path, { body, token, form, raw } = {}) {
-  const headers = {};
+async function call(method, path, { body, token, form, raw, headers: extra } = {}) {
+  const headers = { ...(extra || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers['Content-Type'] = 'application/json';
   const res = await fetch(API + path, { method, headers, body: form ?? (body ? JSON.stringify(body) : undefined) });
@@ -99,7 +102,7 @@ async function login(email, password) {
     const r = await call('POST', '/requests', { token: PT, body: {
       childId: child.id, templateId: tpl.id, narratorId: narrator.id, durationMinutes: 10, dedication: 'smoke test',
       valueIds: [value.id], artStyleId: styles.data[0].id, coverColor: '#3a2fd1', nameOnCover: true } });
-    ok('POST /requests accepts values, art style and cover colour', r.status === 201 && r.data.status === 'script_review', JSON.stringify(r.json));
+    ok('POST /requests accepts values, art style and cover colour', r.status === 201 && r.data.status === 'pending', JSON.stringify(r.json));
     requestId = r.data?.id;
     ok('request returns values + artStyle + coverColor', r.data?.values?.length === 1 && r.data.artStyle && r.data.coverColor === '#3a2fd1', JSON.stringify(r.data));
     const badColor = await call('POST', '/requests', { token: PT, body: { childId: child.id, templateId: tpl.id, narratorId: narrator.id, coverColor: 'red' } });
@@ -110,38 +113,113 @@ async function login(email, password) {
     ok('POST /requests skipped (no credits left: run the seed again or buy a story)', true);
   }
 
-  // ------------------------------------------------------------ editor -> narrator -> editor
+  // ------------------------------------------------------------ the automation (n8n) + reviewers
   let storyId = null;
   if (requestId) {
     const e = await login('editor@hekaya.local', 'Editor@12345');
     const ET = e.data.accessToken;
-    const q = await call('GET', '/production/queue?status=script_review&limit=50', { token: ET });
-    ok('editor queue contains the request', q.status === 200 && q.data.some((x) => x.id === requestId));
-    const job = await call('GET', `/production/requests/${requestId}`, { token: ET });
-    ok('editor sees script, values and art style', job.status === 200 && job.data.scriptText?.length > 50 && job.data.values?.length === 1 && job.data.artStyle, JSON.stringify(job.json).slice(0, 200));
-    ok('script placeholders were filled (no {{ left)', !/\{\{/.test(job.data.scriptText), job.data.scriptText.slice(0, 120));
-    const ap = await call('POST', `/production/requests/${requestId}/script/approve`, { token: ET, body: {} });
-    ok('editor approves the script', ap.status === 200, JSON.stringify(ap.json));
-
     const n = await login('narrator1@hekaya.local', 'Narrator@12345');
     const NT = n.data.accessToken;
-    const jobs = await call('GET', '/production/queue', { token: NT });
-    ok('narrator sees only his recording jobs', jobs.status === 200 && jobs.data.every((x) => x.status === 'recording'));
-    // a tiny file that passes the magic-byte check of an MP3 ("ID3" header)
-    const mp3 = new Blob([Buffer.concat([Buffer.from('ID3'), Buffer.alloc(2000)])], { type: 'audio/mpeg' });
-    const form = new FormData(); form.append('file', mp3, 'take1.mp3'); form.append('durationSeconds', '240');
-    const up = await call('POST', `/production/requests/${requestId}/audio`, { token: NT, form });
-    ok('narrator uploads the recording', up.status === 201 || up.status === 200, JSON.stringify(up.json));
-    const fake = new FormData(); fake.append('file', new Blob(['not audio at all'], { type: 'audio/mpeg' }), 'fake.mp3'); fake.append('durationSeconds', '60');
-    const upFake = await call('POST', `/production/requests/${requestId}/audio`, { token: NT, form: fake });
-    ok('a fake .mp3 (wrong content) is rejected', upFake.status === 400 || upFake.status === 409, String(upFake.status));
 
-    const ap2 = await call('POST', `/production/requests/${requestId}/audio/approve`, { token: ET, body: {} });
-    ok('editor approves the audio (story published)', ap2.status === 200, JSON.stringify(ap2.json));
+    // other pending requests (from earlier tests) must not be mistaken for ours: the cleanup fails + cancels them
+    const takeMine = async (stage) => {
+      for (let i = 0; i < 20; i++) {
+        const c = await call('POST', '/automation/claim', { headers: AUTO, body: { stage, limit: 5 } });
+        if (c.status !== 200) return { c };
+        for (const it of c.data.items.filter((x) => x.requestId !== requestId)) {
+          await call('POST', `/automation/requests/${it.requestId}/fail`, { headers: AUTO, body: { reason: 'smoke test cleanup of an unrelated request' } });
+          await call('POST', `/production/requests/${it.requestId}/cancel`, { token: ET, body: {} });
+        }
+        const mine = c.data.items.find((x) => x.requestId === requestId);
+        if (mine) return { c, mine };
+      }
+      return {};
+    };
+
+    const noKey = await call('POST', '/automation/claim', { body: { stage: 'script' } });
+    ok('automation without a key -> 401', noKey.status === 401 || noKey.status === 503, String(noKey.status));
+    const badKey = await call('POST', '/automation/claim', { headers: { 'x-automation-key': 'wrong-key-wrong-key-wrong-key-wrong-key' }, body: { stage: 'script' } });
+    ok('automation with a wrong key -> 401', badKey.status === 401 || badKey.status === 503, String(badKey.status));
+    const userToken = await call('POST', '/automation/claim', { token: PT, body: { stage: 'script' } });
+    ok('a user login is NOT enough for the automation routes', userToken.status === 401 || userToken.status === 503);
+
+    const { mine: job1 } = await takeMine('script');
+    ok('n8n claims the pending request (generating_script)', job1 && job1.status === 'generating_script' && job1.stage === 'script', JSON.stringify(job1).slice(0, 200));
+    ok('the claim has the personalization, the template and a suggested script', job1.personalization?.child_name === child.name && job1.template?.body && job1.suggestedScript && !/\{\{/.test(job1.suggestedScript), JSON.stringify(job1).slice(0, 300));
+    ok('the claim does not carry the age', !('age' in job1.personalization));
+    const again = await call('POST', '/automation/claim', { headers: AUTO, body: { stage: 'script', limit: 5 } });
+    ok('a claimed request is never handed out twice', again.status === 200 && !again.data.items.some((x) => x.requestId === requestId));
+
+    const script = 'كان يا ما كان في قديم الزمان طفلٌ صغير يحب المغامرات، وفي ليلة هادئة وجد خريطة تدله على كنز من الحكايات الجميلة. '.repeat(2);
+    const sv = await call('POST', `/automation/requests/${requestId}/script`, { headers: AUTO, body: { text: script } });
+    ok('n8n hands in the script (script_review)', sv.status === 200 && sv.data.status === 'script_review', JSON.stringify(sv.json));
+    const sv2 = await call('POST', `/automation/requests/${requestId}/script`, { headers: AUTO, body: { text: script } });
+    ok('handing in the script twice -> 409', sv2.status === 409);
+
+    const q = await call('GET', '/production/queue?limit=50', { token: ET });
+    ok('editor queue contains the request', q.status === 200 && q.data.some((x) => x.id === requestId));
+    const job = await call('GET', `/production/requests/${requestId}`, { token: ET });
+    ok('reviewer sees script, values, art style and the voice', job.status === 200 && job.data.scriptText?.length > 50 && job.data.values?.length === 1 && job.data.artStyle && job.data.narrator?.displayName, JSON.stringify(job.json).slice(0, 200));
+    const edit = await call('PATCH', `/production/requests/${requestId}/script`, { token: ET, body: { scriptText: script + ' وعاشوا في سعادة وهناء.' } });
+    ok('reviewer edits the script', edit.status === 200, JSON.stringify(edit.json));
+
+    const regen = await call('POST', `/production/requests/${requestId}/script/regenerate`, { token: ET, body: { note: 'Make it shorter and add the pet' } });
+    ok('reviewer asks to regenerate the script (back to pending)', regen.status === 200, JSON.stringify(regen.json));
+    const { mine: job1b } = await takeMine('script');
+    ok('the second claim carries the reviewer note', job1b?.reviewerNote === 'Make it shorter and add the pet' && job1b.regenerations.script === 1, JSON.stringify(job1b).slice(0, 200));
+    const sv3 = await call('POST', `/automation/requests/${requestId}/script`, { headers: AUTO, body: { text: script } });
+    ok('n8n hands in the new script', sv3.status === 200);
+
+    const nq = await call('GET', '/production/queue?limit=50', { token: NT });
+    ok('a narrator reviews like an editor (sees every request)', nq.status === 200 && nq.data.some((x) => x.id === requestId));
+    const ap = await call('POST', `/production/requests/${requestId}/script/approve`, { token: NT, body: {} });
+    ok('a narrator approves the script (generating_media)', ap.status === 200, JSON.stringify(ap.json));
+
+    const { mine: job2 } = await takeMine('media');
+    ok('n8n claims the media stage with the approved script and the voice', job2?.stage === 'media' && job2.approvedScript?.length > 50 && 'voiceId' in (job2.voice || {}), JSON.stringify(job2).slice(0, 250));
+
+    // generated files: a tiny WAV (RIFF....WAVE) and a tiny PNG, each with the right first bytes
+    const wav = () => Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(2000)]);
+    const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(500)]);
+    const mediaForm = (audio, cover) => {
+      const f = new FormData();
+      f.append('audio', new Blob([audio], { type: 'audio/wav' }), 'story.wav');
+      f.append('cover', new Blob([cover], { type: 'image/png' }), 'cover.png');
+      f.append('durationSeconds', '240');
+      return f;
+    };
+    const fakeUp = await call('POST', `/automation/requests/${requestId}/media`, { headers: AUTO, form: mediaForm(Buffer.from('not audio at all'), png()) });
+    ok('a fake audio file (wrong content) is rejected (400)', fakeUp.status === 400, String(fakeUp.status));
+    const upOnlyAudio = new FormData();
+    upOnlyAudio.append('audio', new Blob([wav()], { type: 'audio/wav' }), 'story.wav');
+    upOnlyAudio.append('durationSeconds', '240');
+    const noCover = await call('POST', `/automation/requests/${requestId}/media`, { headers: AUTO, form: upOnlyAudio });
+    ok('audio without a cover is rejected (400)', noCover.status === 400, String(noCover.status));
+    const up = await call('POST', `/automation/requests/${requestId}/media`, { headers: AUTO, form: mediaForm(wav(), png()) });
+    ok('n8n hands in the audio + cover (media_review)', up.status === 200 && up.data.status === 'media_review', JSON.stringify(up.json));
+    const up2 = await call('POST', `/automation/requests/${requestId}/media`, { headers: AUTO, form: mediaForm(wav(), png()) });
+    ok('handing in the media twice -> 409', up2.status === 409);
+
+    const listen = await fetch(API + `/production/requests/${requestId}/audio`, { headers: { Authorization: `Bearer ${ET}` } });
+    ok('reviewer listens to the generated audio', listen.status === 200, String(listen.status));
+    const look = await fetch(API + `/production/requests/${requestId}/cover`, { headers: { Authorization: `Bearer ${ET}` } });
+    ok('reviewer sees the generated cover', look.status === 200, String(look.status));
+    const noFile = await fetch(API + `/production/requests/${requestId}/audio`);
+    ok('the generated audio without a token -> 401', noFile.status === 401);
+
+    const rej = await call('POST', `/production/requests/${requestId}/media/reject`, { token: ET, body: { note: 'The voice is too fast' } });
+    ok('reviewer rejects the media (back to generating_media)', rej.status === 200, JSON.stringify(rej.json));
+    const { mine: job3 } = await takeMine('media');
+    ok('the media claim carries the reviewer note', job3?.reviewerNote === 'The voice is too fast', JSON.stringify(job3).slice(0, 200));
+    const up3 = await call('POST', `/automation/requests/${requestId}/media`, { headers: AUTO, form: mediaForm(wav(), png()) });
+    ok('n8n hands in the new media', up3.status === 200);
+
+    const ap2 = await call('POST', `/production/requests/${requestId}/media/approve`, { token: ET, body: {} });
+    ok('reviewer approves the media (published)', ap2.status === 200, JSON.stringify(ap2.json));
     const lib = await call('GET', '/stories?limit=50', { token: PT });
     const story = lib.data?.find((s) => s.title.includes(child.name));
     storyId = story?.id;
-    ok('story appears in the library', !!storyId);
+    ok('story appears in the library with its video-free audio + cover', !!storyId && !!story.coverUrl && !!story.audioUrl, JSON.stringify(story));
     if (storyId) {
       const ch = await call('PUT', `/production/stories/${storyId}/chapters`, { token: ET, body: { chapters: [{ title: 'البداية', startSeconds: 0 }, { title: 'الجزيرة', startSeconds: 100 }] } });
       ok('editor sets the chapters', ch.status === 200, JSON.stringify(ch.json));

@@ -105,3 +105,12 @@ export class UpdateSampleDto {
   @IsOptional() @IsInt() @Min(0) @Max(99) sortOrder?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
+
+// A narrator persona is also a "voice": voiceId is what the automation passes to the text-to-speech service
+export class UpdateNarratorDto {
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(80) displayName?: string;
+  @IsOptional() @IsString() @MaxLength(300) bio?: string;
+  @IsOptional() @IsString() @MaxLength(40) dialect?: string;
+  @IsOptional() @IsString() @MaxLength(100) voiceId?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+}

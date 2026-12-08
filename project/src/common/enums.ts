@@ -41,11 +41,14 @@ export const OrgStatus = { PENDING: 'pending', ACTIVE: 'active', SUSPENDED: 'sus
 export type OrgStatus = (typeof OrgStatus)[keyof typeof OrgStatus];
 
 export const RequestStatus = {
-  DRAFT: 'draft',
-  SCRIPT_REVIEW: 'script_review',
-  RECORDING: 'recording',
-  AUDIO_REVIEW: 'audio_review',
-  READY: 'ready',
+  DRAFT: 'draft', // saved by the parent, not sent yet (no credit spent, invisible to the automation)
+  PENDING: 'pending', // sent: waiting for the automation to write the script
+  GENERATING_SCRIPT: 'generating_script', // the automation owns it (claimed)
+  SCRIPT_REVIEW: 'script_review', // a reviewer reads / edits / approves the script
+  GENERATING_MEDIA: 'generating_media', // approved: the automation makes the audio + cover
+  MEDIA_REVIEW: 'media_review', // a reviewer listens / looks and approves
+  PUBLISHED: 'published',
+  FAILED: 'failed', // see failedStage + failureReason
   CANCELLED: 'cancelled',
 } as const;
 export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
@@ -75,6 +78,9 @@ export type ListenVia = (typeof ListenVia)[keyof typeof ListenVia];
 // notifications.type
 export const NotificationType = {
   ORDER_PAID: 'order_paid',
+  SCRIPT_READY: 'script_ready', // reviewers: a generated script waits for review
+  REQUEST_FAILED: 'request_failed', // reviewers: the automation could not finish a request
+  REQUEST_CANCELLED: 'request_cancelled', // owner: a request was cancelled and the credit returned
   ANNOUNCEMENT: 'announcement',
   REQUEST_SUBMITTED: 'request_submitted', // staff: new work in the queue
   SCRIPT_APPROVED: 'script_approved', // narrator: your recording job is ready
@@ -90,3 +96,9 @@ export const NotificationType = {
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 
 export const enumValues = values;
+
+export const RequestKind = { CUSTOMER: 'customer', ADMIN_FOR_USER: 'admin_for_user', SAMPLE: 'sample' } as const;
+export type RequestKind = (typeof RequestKind)[keyof typeof RequestKind];
+
+export const FailedStage = { SCRIPT: 'script', MEDIA: 'media' } as const;
+export type FailedStage = (typeof FailedStage)[keyof typeof FailedStage];

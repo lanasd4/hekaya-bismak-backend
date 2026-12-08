@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
 import { randomUUID } from 'crypto';
-import { closeSync, openSync, readSync } from 'fs';
+import { closeSync, mkdirSync, openSync, readSync } from 'fs';
 import { promises as fs } from 'fs';
 import { diskStorage } from 'multer';
 import { extname, join, resolve } from 'path';
@@ -94,6 +94,27 @@ export const showcaseUpload = createUploadOptions({
   extensions: [...IMAGE_EXT, ...AUDIO_EXT],
   errorMessage: 'Upload an mp3/m4a/wav audio and/or a jpg/png/webp cover (max 10MB each)',
 });
+
+// Generated media (audio + cover in ONE request, from the automation): each file goes to its private folder
+export const mediaUpload: MulterOptions = {
+  storage: diskStorage({
+    destination: (_req, file, cb) => {
+      const dir = file.fieldname === 'cover' ? './uploads/covers' : './uploads/audio';
+      mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (_req, file, cb) => cb(null, randomUUID() + extname(file.originalname).toLowerCase()),
+  }),
+  limits: { fileSize: 60 * MB, files: 2 },
+  fileFilter: (_req, file, cb) => {
+    const ext = extname(file.originalname).toLowerCase();
+    const isCover = file.fieldname === 'cover';
+    const okType = isCover ? IMAGE_MIME.test(file.mimetype) && IMAGE_EXT.includes(ext) : AUDIO_MIME.test(file.mimetype) && AUDIO_EXT.includes(ext);
+    if (file.fieldname !== 'audio' && !isCover) return cb(new BadRequestException('Unexpected file field: use "audio" and "cover"'), false);
+    if (!okType) return cb(new BadRequestException(isCover ? 'Cover must be a jpg, png or webp image' : 'Audio must be mp3, m4a or wav (max 60MB)'), false);
+    cb(null, true);
+  },
+};
 
 // Account picture: ./uploads/avatars (private), image only, max 2MB
 export const avatarUpload = createUploadOptions({

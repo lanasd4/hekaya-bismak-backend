@@ -11,7 +11,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { AuthUser } from '../common/types';
 import { BadRequestException } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
-import { CreateArtStyleDto, CreateSampleDto, UpdateArtStyleDto, UpdateSampleDto, CreateCategoryDto, CreateInterestDto, CreateMusicDto, CreatePlanDto, CreateTemplateDto, TemplatesQueryDto, UpdateCategoryDto, UpdatePlanDto, UpdateTemplateDto } from './dto/catalog.dto';
+import { CreateArtStyleDto, CreateSampleDto, UpdateArtStyleDto, UpdateSampleDto, CreateCategoryDto, CreateInterestDto, CreateMusicDto, CreatePlanDto, CreateTemplateDto, TemplatesQueryDto, UpdateCategoryDto, UpdatePlanDto, UpdateTemplateDto, UpdateNarratorDto } from './dto/catalog.dto';
 
 // ---------------------------------------------------------------- public catalogue (the "make my story" form)
 @ApiTags('Catalog')
@@ -99,6 +99,8 @@ export class CatalogAdminController {
   }
 
   // A narrator's public voice sample (parents listen before choosing)
+  @Roles(Role.ADMIN) @Patch('narrators/:id') updateNarrator(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateNarratorDto) { return this.catalog.updateNarrator(id, dto); }
+
   @Roles(Role.ADMIN)
   @Post('narrators/:id/sample')
   @UseInterceptors(FileInterceptor('file', sampleUpload))

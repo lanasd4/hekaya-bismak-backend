@@ -85,6 +85,7 @@ async function bootstrap() {
       .setVersion('1.0')
       .addServer(process.env.PUBLIC_API_URL || `http://localhost:${process.env.PORT ?? 3000}`)
       .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' })
+      .addApiKey({ type: 'apiKey', name: 'x-automation-key', in: 'header', description: 'Service key of the automation (n8n)' }, 'automation')
       .build();
     const document = SwaggerModule.createDocument(app, config);
     // one human-readable summary per endpoint (single source of truth: src/common/docs/summaries.ts)

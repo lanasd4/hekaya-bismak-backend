@@ -4,7 +4,9 @@ import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLengt
 import { PaginationDto } from '../../common/dto/pagination.dto';
 
 export class QueueQueryDto extends PaginationDto {
-  @IsOptional() @IsIn(['script_review', 'recording', 'audio_review']) status?: string;
+  // default: what waits for a human (script_review, media_review, failed)
+  @IsOptional() @IsIn(['pending', 'generating_script', 'script_review', 'generating_media', 'media_review', 'published', 'failed', 'cancelled']) status?: string;
+  @IsOptional() @IsIn(['customer', 'admin_for_user', 'sample']) kind?: string;
 }
 
 export class EditScriptDto {
@@ -15,14 +17,13 @@ export class ReviewNoteDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
-// A rejection must explain what to fix
+// A rejection must explain what to change
 export class RejectDto {
   @IsString() @MinLength(3) @MaxLength(500) note: string;
 }
 
-export class UploadAudioDto {
-  // Length of the recording in seconds (the editor re-checks it by listening)
-  @IsInt() @Min(10) @Max(3600) durationSeconds: number;
+export class CancelDto {
+  @IsOptional() @IsString() @MaxLength(300) reason?: string; // shown to the owner
 }
 
 export class CoverDto {

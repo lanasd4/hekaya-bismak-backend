@@ -12,6 +12,7 @@ env:
   REDIS_PORT: "6379"
   PORT: "3000"
   API_URL: http://localhost:3000
+  AUTOMATION_API_KEY: ci-automation-key-not-used-anywhere-else-0123456789abcdef
 
 jobs:
   build-and-test:

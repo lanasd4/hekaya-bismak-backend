@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { ToBoolean } from '../../common/utils/query.util';
 
@@ -34,6 +34,33 @@ export class CreateRequestDto {
 }
 
 export class RequestsQueryDto extends PaginationDto {
-  @IsOptional() @IsIn(['draft', 'script_review', 'recording', 'audio_review', 'ready', 'cancelled']) status?: string;
+  @IsOptional() @IsIn(['draft', 'pending', 'generating_script', 'script_review', 'generating_media', 'media_review', 'published', 'failed', 'cancelled']) status?: string;
   @IsOptional() @IsInt() childId?: number;
+}
+
+// Dashboard: an admin creates a story for a specific user
+export class AdminCreateRequestDto extends CreateRequestDto {
+  @IsInt() userId: number;
+  // false (default): the admin gives the story, nothing is taken from the user's credits
+  @IsOptional() @IsBoolean() spendCredit?: boolean;
+}
+
+// Dashboard: a general story for the home page (no child, no credit)
+export class CreateSampleDto {
+  @IsString() @MinLength(2) @MaxLength(40) heroName: string; // the made-up hero of the sample, e.g. "Layla"
+  @IsOptional() @IsIn(['boy', 'girl']) gender?: 'boy' | 'girl';
+  @IsInt() templateId: number;
+  @IsInt() narratorId: number; // the voice
+  @IsOptional() @IsInt() musicId?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(30) durationMinutes?: number;
+  @IsOptional() @IsString() @MaxLength(40) friendName?: string;
+  @IsOptional() @IsString() @MaxLength(40) petName?: string;
+  @IsOptional() @IsString() @MaxLength(30) petType?: string;
+  @IsOptional() @IsString() @MaxLength(60) city?: string;
+  @IsOptional() @IsString() @MaxLength(40) interest?: string;
+  @IsOptional() @IsString() @MaxLength(300) dedication?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsInt({ each: true }) valueIds?: number[];
+  @IsOptional() @IsInt() artStyleId?: number;
+  @IsOptional() @IsString() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'coverColor must look like #3a2fd1' }) coverColor?: string;
+  @IsOptional() @IsBoolean() nameOnCover?: boolean;
 }

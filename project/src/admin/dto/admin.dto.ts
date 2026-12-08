@@ -19,4 +19,5 @@ export class CreateStaffDto {
   @IsOptional() @IsString() @MaxLength(80) displayName?: string;
   @IsOptional() @IsString() @MaxLength(300) bio?: string;
   @IsOptional() @IsString() @MaxLength(40) dialect?: string;
+  @IsOptional() @IsString() @MaxLength(100) voiceId?: string;
 }

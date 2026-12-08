@@ -31,13 +31,13 @@ export class StatsService {
         SELECT date_trunc('month', paid_at) AS month, SUM(total) AS total
         FROM orders WHERE status = 'paid' AND paid_at >= ${sixMonthsStart} GROUP BY 1 ORDER BY 1`,
       this.prisma.subscription.count({ where: { status: 'active' } }),
-      // average hours from "submitted" to "ready" for finished stories
+      // average hours from "submitted" to "published" for finished stories
       this.prisma.$queryRaw<{ hours: number | null }[]>`
         SELECT AVG(EXTRACT(EPOCH FROM (s.published_at - r.submitted_at)) / 3600)::float AS hours
         FROM stories s JOIN story_requests r ON r.id = s.request_id
         WHERE s.published_at IS NOT NULL AND r.submitted_at IS NOT NULL`,
       this.prisma.narrator.findMany({ select: { id: true, displayName: true, ratingSum: true, ratingCount: true, completedCount: true }, orderBy: { completedCount: 'desc' }, take: 5 }),
-      this.prisma.storyRequest.groupBy({ by: ['templateId'], where: { status: RequestStatus.READY }, _count: { _all: true }, orderBy: { _count: { templateId: 'desc' } }, take: 5 }),
+      this.prisma.storyRequest.groupBy({ by: ['templateId'], where: { status: RequestStatus.PUBLISHED }, _count: { _all: true }, orderBy: { _count: { templateId: 'desc' } }, take: 5 }),
       this.prisma.printCard.count({ where: { status: 'queued' } }),
     ]);
 

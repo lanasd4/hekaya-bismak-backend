@@ -10,3 +10,5 @@ project/uploads/*
 *.tsbuildinfo
 .claude/
 design/
+demo/
+Demo_Guide.md

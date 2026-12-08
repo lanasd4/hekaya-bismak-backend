@@ -12,7 +12,7 @@ export class AudienceQueryDto extends PaginationDto {
 }
 
 export class AdminRequestsQueryDto extends AudienceQueryDto {
-  @IsOptional() @IsIn(['draft', 'script_review', 'recording', 'audio_review', 'ready', 'cancelled']) status?: string;
+  @IsOptional() @IsIn(['draft', 'pending', 'generating_script', 'script_review', 'generating_media', 'media_review', 'published', 'failed', 'cancelled']) status?: string;
 }
 
 export class AdminStoriesQueryDto extends AudienceQueryDto {

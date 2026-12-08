@@ -5,9 +5,12 @@
  *   1) N+3 parallel "make my story" calls with N credits      -> exactly N succeed, 3 get 402
  *   2) 8 parallel payments of ONE order                       -> credits granted exactly once
  *   3) 8 parallel redemptions of ONE gift code                -> exactly one wins
+ *   4) 8 parallel automation claims over 4 pending requests   -> no request is handed out twice
  */
+try { require('dotenv').config(); } catch { /* the key can also come from the environment */ }
 const API = process.env.API_URL || 'http://localhost:3000';
 let failures = 0;
+const KEY = process.env.AUTOMATION_API_KEY || '';
 
 async function call(method, path, body, token) {
   const res = await fetch(API + path, {
@@ -59,6 +62,21 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  
   const wins = redeems.filter((r) => r.status === 200).length;
   check('3) gift: exactly one redemption wins', wins === 1, `(wins ${wins}, statuses ${redeems.map((r) => r.status)})`);
   void monthly;
+
+  // ---- 4) automation claims ----
+  const admin = await login('admin@hekaya.local', 'Admin@12345');
+  const me = (await call('GET', '/users/me', null, parent)).data;
+  const made = await Promise.all(Array.from({ length: 4 }, () => call('POST', '/admin/story-requests', { userId: me.id, childId: child.id, templateId: template.id, narratorId: narrator.id }, admin)));
+  const claim = () => fetch(API + '/automation/claim', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-automation-key': KEY }, body: JSON.stringify({ stage: 'script', limit: 2 }) }).then((r) => r.json());
+  const claims = await Promise.all(Array.from({ length: 8 }, claim));
+  const ids = claims.flatMap((c) => (c.data?.items ?? []).map((i) => i.requestId));
+  check('4) claims: no request is handed out twice', ids.length > 0 && new Set(ids).size === ids.length, `(handed out ${ids.length}, distinct ${new Set(ids).size})`);
+  check('4) claims: our 4 new requests all went to somebody', made.every((m) => ids.includes(m.data?.id)), `(created ${made.map((m) => m.data?.id)})`);
+  // clean up: fail + cancel what this test claimed
+  for (const id of ids) {
+    await fetch(API + `/automation/requests/${id}/fail`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-automation-key': KEY }, body: JSON.stringify({ reason: 'concurrency test cleanup' }) });
+    await call('POST', `/production/requests/${id}/cancel`, {}, admin);
+  }
 
   console.log(failures === 0 ? '\nAll concurrency checks passed.' : `\n${failures} check(s) FAILED.`);
   process.exit(failures === 0 ? 0 : 1);

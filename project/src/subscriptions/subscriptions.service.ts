@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CreditSource, DeliveryStatus, NotificationType, RequestStatus, SubscriptionStatus } from '../common/enums';
 import { Tx, TX_OPTIONS } from '../common/types';
 import { addDays, addMonths, monthKey } from '../common/utils/query.util';
-import { PersonalizationFields, renderScript } from '../common/utils/template.util';
+import { PersonalizationFields } from '../common/utils/template.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateSubscriptionDto } from './dto/subscription.dto';
@@ -165,9 +165,8 @@ export class SubscriptionsService {
         musicId: sub.musicId,
         durationMinutes: template.durationMin,
         fields: fields as Prisma.InputJsonValue,
-        scriptText: renderScript(template.body, fields, template.locale as 'ar' | 'en'),
         locale: template.locale,
-        status: RequestStatus.SCRIPT_REVIEW, // no credit: the subscription itself paid for it
+        status: RequestStatus.PENDING, // no credit: the subscription itself paid for it. The automation writes the script
         submittedAt: new Date(),
       },
       select: { id: true },

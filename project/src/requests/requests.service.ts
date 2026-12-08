@@ -1,19 +1,21 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CreditsService } from '../credits/credits.service';
-import { NotificationType, OrgStatus, RequestStatus, Role } from '../common/enums';
+import { NotificationType, OrgStatus, RequestKind, RequestStatus, Role } from '../common/enums';
 import { AuthUser, buildMeta, Tx, TX_OPTIONS } from '../common/types';
 import { cleanText, PersonalizationFields, renderScript } from '../common/utils/template.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings/settings.service';
-import { CreateRequestDto, RequestsQueryDto } from './dto/request.dto';
+import { AdminCreateRequestDto, CreateRequestDto, CreateSampleDto, RequestsQueryDto } from './dto/request.dto';
 
 const currentYear = () => new Date().getUTCFullYear();
 
 const requestSelect = {
   id: true,
   status: true,
+  kind: true,
+  failedStage: true,
   durationMinutes: true,
   locale: true,
   dedication: true,
@@ -47,12 +49,65 @@ export class RequestsService {
     return this.build(user, dto, false);
   }
 
+  /**
+   * Dashboard: an admin makes a story on behalf of a user (the story lands in that user's library).
+   * It spends no credit unless `spendCredit` is true.
+   */
+  async createFor(dto: AdminCreateRequestDto) {
+    const owner = await this.prisma.user.findFirst({ where: { id: dto.userId, deletedAt: null, isBanned: false, role: { in: [Role.PARENT, Role.SCHOOL_ADMIN] } }, select: { id: true, email: true, role: true } });
+    if (!owner) throw new NotFoundException('User not found (or not a parent / school account)');
+    const asOwner: AuthUser = { id: owner.id, email: owner.email, role: owner.role as Role, sessionId: 'admin' };
+    return this.build(asOwner, dto, false, { kind: RequestKind.ADMIN_FOR_USER, skipCredit: !dto.spendCredit });
+  }
+
+  /**
+   * Dashboard: a general story for the home page. No child, no credit: it goes through the same production line and,
+   * when a reviewer approves the media, becomes an active sample story instead of landing in a library.
+   */
+  async createSample(admin: AuthUser, dto: CreateSampleDto) {
+    const [template, narrator, music, style] = await Promise.all([
+      this.prisma.storyTemplate.findFirst({ where: { id: dto.templateId, isPublished: true } }),
+      this.prisma.narrator.findFirst({ where: { id: dto.narratorId, isActive: true } }),
+      dto.musicId ? this.prisma.musicTrack.findFirst({ where: { id: dto.musicId, isActive: true } }) : Promise.resolve(null),
+      dto.artStyleId ? this.prisma.artStyle.findFirst({ where: { id: dto.artStyleId, isActive: true } }) : Promise.resolve(null),
+    ]);
+    if (!template) throw new NotFoundException('Story template not found');
+    if (!narrator) throw new NotFoundException('Narrator (voice) not found');
+    if (dto.musicId && !music) throw new NotFoundException('Music track not found');
+    if (dto.artStyleId && !style) throw new NotFoundException('Art style not found');
+    const valueIds = [...new Set(dto.valueIds ?? [])];
+    if (valueIds.length && (await this.prisma.storyCategory.count({ where: { id: { in: valueIds }, kind: 'value' } })) !== valueIds.length) {
+      throw new BadRequestException('valueIds must be categories of kind "value"');
+    }
+    const fields: PersonalizationFields = {
+      child_name: cleanText(dto.heroName),
+      gender: dto.gender ?? null,
+      friend_name: dto.friendName ? cleanText(dto.friendName) : undefined,
+      pet_name: dto.petName ? cleanText(dto.petName) : undefined,
+      pet_type: dto.petType ? cleanText(dto.petType) : undefined,
+      city: dto.city ? cleanText(dto.city) : undefined,
+      interest: dto.interest ? cleanText(dto.interest) : undefined,
+      dedication: dto.dedication ? cleanText(dto.dedication, 300) : undefined,
+    };
+    const created = await this.prisma.storyRequest.create({
+      data: {
+        ownerId: admin.id, templateId: template.id, narratorId: narrator.id, musicId: music?.id ?? null,
+        durationMinutes: dto.durationMinutes ?? template.durationMin, fields: fields as Prisma.InputJsonValue, dedication: fields.dedication ?? null,
+        locale: template.locale, artStyleId: dto.artStyleId, coverColor: dto.coverColor, nameOnCover: dto.nameOnCover ?? true,
+        kind: RequestKind.SAMPLE, status: RequestStatus.PENDING, submittedAt: new Date(),
+        values: { create: valueIds.map((categoryId) => ({ categoryId })) },
+      },
+      select: { id: true, status: true, kind: true },
+    });
+    return created;
+  }
+
   /** "Quick preview" before generating: same validation as create, but nothing is saved and no credit is spent. */
   preview(user: AuthUser, dto: CreateRequestDto) {
     return this.build(user, dto, true);
   }
 
-  private async build(user: AuthUser, dto: CreateRequestDto, previewOnly: boolean) {
+  private async build(user: AuthUser, dto: CreateRequestDto, previewOnly: boolean, opts: { kind?: RequestKind; skipCredit?: boolean } = {}) {
     if (!!dto.childId === !!dto.classroomId) throw new BadRequestException('Send exactly one of childId or classroomId');
 
     const [template, narrator, music] = await Promise.all([
@@ -152,6 +207,7 @@ export class RequestsService {
         fields: fields as Prisma.InputJsonValue,
         dedication: fields.dedication ?? null,
         locale: template.locale,
+        kind: opts.kind ?? RequestKind.CUSTOMER,
         artStyleId: dto.artStyleId,
         coverColor: dto.coverColor,
         nameOnCover: dto.nameOnCover ?? true,
@@ -161,51 +217,52 @@ export class RequestsService {
     });
 
     if (dto.submit === false) return this.get(user, request.id);
-    return this.submit(user, request.id);
+    return this.submit(user, request.id, { skipCredit: opts.skipCredit });
   }
 
   /**
-   * draft -> script_review. In ONE transaction: the status flips (conditional update, so a double click submits once),
-   * one credit is spent (402 if none, everything rolls back), the script is rendered from the template, and the
-   * editors are notified.
+   * draft -> pending. In ONE transaction: the status flips (conditional update, so a double click submits once), one
+   * credit is spent (402 if none, everything rolls back; skipped for admin-made stories) and the staff are notified.
+   * The automation (n8n) then claims the request and writes the script.
    */
-  async submit(user: AuthUser, id: number) {
-    // editors always; admins too while "admin alerts" is on
+  async submit(user: AuthUser, id: number, opts: { skipCredit?: boolean } = {}) {
+    // reviewers always; admins too while "admin alerts" is on
     const { adminAlerts } = await this.settings.get();
-    const editors = await this.prisma.user.findMany({ where: { role: { in: adminAlerts ? [Role.EDITOR, Role.ADMIN] : [Role.EDITOR] }, isBanned: false }, select: { id: true } });
+    const staff = await this.prisma.user.findMany({ where: { role: { in: adminAlerts ? [Role.EDITOR, Role.ADMIN] : [Role.EDITOR] }, isBanned: false }, select: { id: true } });
     const created = await this.prisma.$transaction(async (tx) => {
-      const req = await tx.storyRequest.findFirst({ where: { id, ownerId: user.id }, include: { template: { select: { body: true, title: true } } } });
+      const req = await tx.storyRequest.findFirst({ where: { id, ownerId: user.id }, include: { template: { select: { title: true } } } });
       if (!req) throw new NotFoundException('Request not found');
 
       const flipped = await tx.storyRequest.updateMany({
         where: { id, ownerId: user.id, status: RequestStatus.DRAFT },
-        data: { status: RequestStatus.SCRIPT_REVIEW, submittedAt: new Date() },
+        data: { status: RequestStatus.PENDING, submittedAt: new Date() },
       });
       if (flipped.count === 0) throw new ConflictException('This request was already submitted');
 
-      const creditId = await this.credits.consume(tx, user.id);
-      const scriptText = renderScript(req.template.body, req.fields as PersonalizationFields, req.locale as 'ar' | 'en');
-      await tx.storyRequest.update({ where: { id }, data: { creditId, scriptText } });
+      if (!opts.skipCredit) {
+        const creditId = await this.credits.consume(tx, user.id);
+        await tx.storyRequest.update({ where: { id }, data: { creditId } });
+      }
 
       return this.notifications.createMany(
         tx,
-        editors.map((e) => ({ userId: e.id, type: NotificationType.REQUEST_SUBMITTED, title: 'New story waiting for script review', body: req.template.title, data: { requestId: id } })),
+        staff.map((e) => ({ userId: e.id, type: NotificationType.REQUEST_SUBMITTED, title: 'New story request', body: req.template.title, data: { requestId: id } })),
       );
     }, TX_OPTIONS);
     await this.notifications.dispatch(created);
     return this.get(user, id);
   }
 
-  /** Allowed until the narrator uploaded audio. The credit goes back to the parent. */
+  /** Allowed while nothing is being generated (draft, pending, script review, failed). The credit goes back to the parent. */
   async cancel(user: AuthUser, id: number) {
     await this.prisma.$transaction(async (tx) => {
       const req = await tx.storyRequest.findFirst({ where: { id, ownerId: user.id }, select: { creditId: true, delivery: { select: { id: true } } } });
       if (!req) throw new NotFoundException('Request not found');
       const res = await tx.storyRequest.updateMany({
-        where: { id, ownerId: user.id, status: { in: [RequestStatus.DRAFT, RequestStatus.SCRIPT_REVIEW, RequestStatus.RECORDING] } },
+        where: { id, ownerId: user.id, status: { in: [RequestStatus.DRAFT, RequestStatus.PENDING, RequestStatus.SCRIPT_REVIEW, RequestStatus.FAILED] } },
         data: { status: RequestStatus.CANCELLED },
       });
-      if (res.count === 0) throw new ConflictException('Production is already finished or the audio is in review: it cannot be cancelled');
+      if (res.count === 0) throw new ConflictException('It is being generated or already published: it cannot be cancelled now');
       await this.credits.refund(tx, req.creditId);
       if (req.delivery) await tx.subscriptionDelivery.update({ where: { id: req.delivery.id }, data: { status: 'skipped' } });
     }, TX_OPTIONS);
@@ -229,6 +286,6 @@ export class RequestsService {
     const r = await this.prisma.storyRequest.findFirst({ where: { id, ownerId: user.id }, select: { ...requestSelect, scriptText: true } });
     if (!r) throw new NotFoundException('Request not found');
     // The script is a surprise: the parent sees it only once the story is ready
-    return { ...flat(r), scriptText: r.status === RequestStatus.READY ? r.scriptText : null };
+    return { ...flat(r), scriptText: r.status === RequestStatus.PUBLISHED ? r.scriptText : null };
   }
 }

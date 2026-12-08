@@ -2,10 +2,10 @@
 
 | النوع | المكان | النطاق | يحتاج خدمات؟ |
 |---|---|---|---|
-| Unit (Jest) | `test/unit/` | محرك نص القصة، الأكواد والمبالغ، أمان رفع الملفات، صلاحيات الأدوار، إعادة استخدام refresh token، حذف الحساب | لا |
-| E2E (Jest) | `test/e2e/` | معاينة القصة، تبويبات المكتبة، رابط وبطاقات الصف، جداول الأدمن، تصدير وحذف الحساب | نعم |
-| Smoke | `scripts/smoke-test.js` | المسار الكامل: دخول، طلب قصة، إنتاج، نشر، مشغّل، دفع، هدية | نعم |
-| Concurrency | `test-concurrency.js` | عدم صرف الرصيد أو الدفع أو الهدية مرتين | نعم |
+| Unit (Jest) | `test/unit/` | محرك نص القصة، الأكواد والمبالغ، أمان رفع الملفات، صلاحيات الأدوار، إعادة استخدام refresh token، حذف الحساب، مفتاح الأتمتة | لا |
+| E2E (Jest) | `test/e2e/` | معاينة القصة، تبويبات المكتبة، رابط وبطاقات الصف، جداول الأدمن، تصدير وحذف الحساب، دورة الإنتاج (فشل، إعادة محاولة، مهلة الحجز، حد الإعادة، طلب الأدمن، نموذج الصفحة الرئيسية) | نعم |
+| Smoke | `scripts/smoke-test.js` | المسار الكامل: دخول، طلب قصة، n8n (حجز، نص، صوت وغلاف)، مراجعة، نشر، مشغّل، دفع، هدية | نعم |
+| Concurrency | `test-concurrency.js` | عدم صرف الرصيد أو الدفع أو الهدية مرتين، وعدم تسليم نفس الطلب لـ n8n مرتين | نعم |
 
 ## التشغيل
 
@@ -14,7 +14,7 @@
 ```bash
 npm test                          # unit
 npm run infra:up                  # PostgreSQL + Redis + Mailpit
-npm run db:init && npm run db:seed
+npm run db:init && npm run db:seed        # ويلزم AUTOMATION_API_KEY في .env
 npm run build && npm run start:prod
 API_URL=http://localhost:3005 npm run test:e2e
 API_URL=http://localhost:3005 npm run smoke

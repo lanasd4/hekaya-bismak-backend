@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import * as Joi from 'joi';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
+import { AutomationModule } from './automation/automation.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { ChildrenModule } from './children/children.module';
 import { CommonModule } from './common/common.module';
@@ -55,6 +56,12 @@ import { UsersModule } from './users/users.module';
         GIFT_VALIDITY_DAYS: Joi.number().integer().min(1).default(365),
         PAYMENT_WEBHOOK_SECRET: Joi.string().min(16).allow('').optional(),
         CRON_TZ: Joi.string().allow('').optional(),
+        // service key of the automation (n8n): at least 32 characters; without it the /automation routes answer 503
+        AUTOMATION_API_KEY: Joi.string().min(32).allow('').optional(),
+        AUTOMATION_LEASE_MINUTES: Joi.number().integer().min(1).default(15),
+        AUTOMATION_MAX_ATTEMPTS: Joi.number().integer().min(1).default(5),
+        MAX_REGENERATIONS: Joi.number().integer().min(0).default(3),
+        MAX_RETRIES: Joi.number().integer().min(0).default(3),
       }),
     }),
     // 100 requests per minute per IP, applied to the whole API (auth / payment / public routes have stricter limits)
@@ -74,6 +81,7 @@ import { UsersModule } from './users/users.module';
     CreditsModule,
     RequestsModule,
     ProductionModule,
+    AutomationModule,
     StoriesModule,
     PrintModule,
     OrdersModule,

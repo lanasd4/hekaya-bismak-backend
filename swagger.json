@@ -1405,6 +1405,45 @@
         "summary": "ADMIN: upload a music track (multipart)"
       }
     },
+    "/manage/narrators/{id}": {
+      "patch": {
+        "operationId": "CatalogAdminController_updateNarrator",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNarratorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Catalog (staff)"
+        ],
+        "summary": "Admin: edit a narrator / voice (voiceId for the text-to-speech)"
+      }
+    },
     "/manage/narrators/{id}/sample": {
       "post": {
         "operationId": "CatalogAdminController_sample",
@@ -1501,10 +1540,13 @@
               "type": "string",
               "enum": [
                 "draft",
+                "pending",
+                "generating_script",
                 "script_review",
-                "recording",
-                "audio_review",
-                "ready",
+                "generating_media",
+                "media_review",
+                "published",
+                "failed",
                 "cancelled"
               ]
             }
@@ -1688,6 +1730,153 @@
         "summary": "Cancel a request before recording (credit refunded)"
       }
     },
+    "/admin/story-requests": {
+      "post": {
+        "operationId": "AdminRequestsController_createFor",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin dashboard"
+        ],
+        "summary": "Admin: make a story for a specific user (no credit unless spendCredit)"
+      },
+      "get": {
+        "operationId": "DashboardController_requests",
+        "parameters": [
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "pending",
+                "generating_script",
+                "script_review",
+                "generating_media",
+                "media_review",
+                "published",
+                "failed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "family",
+                "school"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin dashboard"
+        ]
+      }
+    },
+    "/admin/sample-requests": {
+      "post": {
+        "operationId": "AdminRequestsController_createSample",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSampleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin dashboard"
+        ],
+        "summary": "Admin: make a general story for the home page"
+      }
+    },
     "/production/queue": {
       "get": {
         "operationId": "ProductionController_queue",
@@ -1699,9 +1888,27 @@
             "schema": {
               "type": "string",
               "enum": [
+                "pending",
+                "generating_script",
                 "script_review",
-                "recording",
-                "audio_review"
+                "generating_media",
+                "media_review",
+                "published",
+                "failed",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "admin_for_user",
+                "sample"
               ]
             }
           },
@@ -1750,7 +1957,7 @@
         "tags": [
           "Production"
         ],
-        "summary": "Editor: review queue. Narrator: own recording jobs"
+        "summary": "Reviewer: what waits for a human (script review, media review, failed); ?status= for any other"
       }
     },
     "/production/requests/{id}": {
@@ -1779,7 +1986,7 @@
         "tags": [
           "Production"
         ],
-        "summary": "One production job (script, fields, review log)"
+        "summary": "One request: script, personalization, generated media, failure, review log"
       }
     },
     "/production/requests/{id}/script": {
@@ -1818,7 +2025,7 @@
         "tags": [
           "Production"
         ],
-        "summary": "Editor: edit the script"
+        "summary": "Reviewer: edit the generated script"
       }
     },
     "/production/requests/{id}/script/approve": {
@@ -1857,117 +2064,12 @@
         "tags": [
           "Production"
         ],
-        "summary": "Editor: approve the script (sends to the narrator)"
+        "summary": "Reviewer: approve the script (the audio + cover are generated next)"
       }
     },
-    "/production/requests/{id}/audio": {
+    "/production/requests/{id}/script/regenerate": {
       "post": {
-        "operationId": "ProductionController_uploadAudio",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UploadAudioDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Production"
-        ],
-        "summary": "Narrator: upload the recording (multipart)"
-      },
-      "get": {
-        "operationId": "ProductionController_listen",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Production"
-        ],
-        "summary": "Staff: listen to the uploaded recording"
-      }
-    },
-    "/production/requests/{id}/audio/approve": {
-      "post": {
-        "operationId": "ProductionController_approveAudio",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewNoteDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Production"
-        ],
-        "summary": "Editor: approve and publish the story"
-      }
-    },
-    "/production/requests/{id}/audio/reject": {
-      "post": {
-        "operationId": "ProductionController_rejectAudio",
+        "operationId": "ProductionController_regenerateScript",
         "parameters": [
           {
             "name": "id",
@@ -2001,7 +2103,211 @@
         "tags": [
           "Production"
         ],
-        "summary": "Editor: send back to the narrator with a reason"
+        "summary": "Reviewer: write the script again, with a note (limited number of times)"
+      }
+    },
+    "/production/requests/{id}/audio": {
+      "get": {
+        "operationId": "ProductionController_audio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Reviewer: listen to the generated audio"
+      }
+    },
+    "/production/requests/{id}/cover": {
+      "get": {
+        "operationId": "ProductionController_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Reviewer: see the generated cover"
+      }
+    },
+    "/production/requests/{id}/media/approve": {
+      "post": {
+        "operationId": "ProductionController_approveMedia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Reviewer: approve and publish (to the owner or as a home page sample)"
+      }
+    },
+    "/production/requests/{id}/media/reject": {
+      "post": {
+        "operationId": "ProductionController_rejectMedia",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Reviewer: generate the audio + cover again, with a note (limited)"
+      }
+    },
+    "/production/requests/{id}/retry": {
+      "post": {
+        "operationId": "ProductionController_retry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Retry a failed request from the stage that failed"
+      }
+    },
+    "/production/requests/{id}/cancel": {
+      "post": {
+        "operationId": "ProductionController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Production"
+        ],
+        "summary": "Cancel a request (credit returned to the owner)"
       }
     },
     "/production/stories/{id}/chapters": {
@@ -2045,7 +2351,7 @@
     },
     "/production/stories/{id}/cover": {
       "post": {
-        "operationId": "ProductionController_cover",
+        "operationId": "ProductionController_setCover",
         "parameters": [
           {
             "name": "id",
@@ -2080,6 +2386,182 @@
           "Production"
         ],
         "summary": "Editor: upload the cover illustration (multipart)"
+      }
+    },
+    "/automation/claim": {
+      "post": {
+        "operationId": "AutomationController_claim",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "automation": []
+          }
+        ],
+        "tags": [
+          "Automation (n8n)"
+        ],
+        "summary": "n8n: take the next request(s) of a stage (script | media); nobody else gets them"
+      }
+    },
+    "/automation/requests/{id}": {
+      "get": {
+        "operationId": "AutomationController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "automation": []
+          }
+        ],
+        "tags": [
+          "Automation (n8n)"
+        ],
+        "summary": "n8n: read one request without claiming it"
+      }
+    },
+    "/automation/requests/{id}/script": {
+      "post": {
+        "operationId": "AutomationController_script",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveScriptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "automation": []
+          }
+        ],
+        "tags": [
+          "Automation (n8n)"
+        ],
+        "summary": "n8n: hand in the generated script"
+      }
+    },
+    "/automation/requests/{id}/media": {
+      "post": {
+        "operationId": "AutomationController_media",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMediaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "automation": []
+          }
+        ],
+        "tags": [
+          "Automation (n8n)"
+        ],
+        "summary": "n8n: hand in the generated audio + cover (multipart) and the audio length"
+      }
+    },
+    "/automation/requests/{id}/fail": {
+      "post": {
+        "operationId": "AutomationController_fail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "automation": []
+          }
+        ],
+        "tags": [
+          "Automation (n8n)"
+        ],
+        "summary": "n8n: report that this run cannot finish (stage + reason)"
       }
     },
     "/stories": {
@@ -4551,85 +5033,6 @@
         ]
       }
     },
-    "/admin/story-requests": {
-      "get": {
-        "operationId": "DashboardController_requests",
-        "parameters": [
-          {
-            "name": "page",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "minimum": 1,
-              "maximum": 100000,
-              "default": 1,
-              "type": "number"
-            }
-          },
-          {
-            "name": "limit",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "minimum": 1,
-              "maximum": 50,
-              "default": 10,
-              "type": "number"
-            }
-          },
-          {
-            "name": "search",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maxLength": 100,
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "draft",
-                "script_review",
-                "recording",
-                "audio_review",
-                "ready",
-                "cancelled"
-              ]
-            }
-          },
-          {
-            "name": "type",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "family",
-                "school"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Admin dashboard"
-        ]
-      }
-    },
     "/admin/announcements": {
       "post": {
         "operationId": "DashboardController_announce",
@@ -5216,6 +5619,12 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http"
+      },
+      "automation": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-automation-key",
+        "description": "Service key of the automation (n8n)"
       }
     },
     "schemas": {
@@ -5826,29 +6235,78 @@
       "CreateSampleDto": {
         "type": "object",
         "properties": {
-          "title": {
+          "heroName": {
             "type": "string",
             "minLength": 2,
-            "maxLength": 120
+            "maxLength": 40
           },
-          "description": {
+          "gender": {
+            "type": "string",
+            "enum": [
+              "boy",
+              "girl"
+            ]
+          },
+          "templateId": {
+            "type": "number"
+          },
+          "narratorId": {
+            "type": "number"
+          },
+          "musicId": {
+            "type": "number"
+          },
+          "durationMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "friendName": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "petName": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "petType": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "interest": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "dedication": {
             "type": "string",
             "maxLength": 300
           },
-          "durationSeconds": {
-            "type": "number",
-            "minimum": 5,
-            "maximum": 3600
+          "valueIds": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           },
-          "sortOrder": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 99
+          "artStyleId": {
+            "type": "number"
+          },
+          "coverColor": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "nameOnCover": {
+            "type": "boolean"
           }
         },
         "required": [
-          "title",
-          "durationSeconds"
+          "heroName",
+          "templateId",
+          "narratorId"
         ]
       },
       "CreateMusicDto": {
@@ -5869,6 +6327,31 @@
           "name",
           "mood"
         ]
+      },
+      "UpdateNarratorDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "dialect": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "voiceId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
       },
       "CreateRequestDto": {
         "type": "object",
@@ -5943,6 +6426,86 @@
           "narratorId"
         ]
       },
+      "AdminCreateRequestDto": {
+        "type": "object",
+        "properties": {
+          "childId": {
+            "type": "number"
+          },
+          "classroomId": {
+            "type": "number"
+          },
+          "templateId": {
+            "type": "number"
+          },
+          "narratorId": {
+            "type": "number"
+          },
+          "musicId": {
+            "type": "number"
+          },
+          "durationMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "friendName": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "petName": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "petType": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "interest": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "dedication": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "valueIds": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "artStyleId": {
+            "type": "number"
+          },
+          "coverColor": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "nameOnCover": {
+            "type": "boolean"
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "userId": {
+            "type": "number"
+          },
+          "spendCredit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "templateId",
+          "narratorId",
+          "userId"
+        ]
+      },
       "EditScriptDto": {
         "type": "object",
         "properties": {
@@ -5965,19 +6528,6 @@
           }
         }
       },
-      "UploadAudioDto": {
-        "type": "object",
-        "properties": {
-          "durationSeconds": {
-            "type": "number",
-            "minimum": 10,
-            "maximum": 3600
-          }
-        },
-        "required": [
-          "durationSeconds"
-        ]
-      },
       "RejectDto": {
         "type": "object",
         "properties": {
@@ -5990,6 +6540,15 @@
         "required": [
           "note"
         ]
+      },
+      "CancelDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
       },
       "ChapterDto": {
         "type": "object",
@@ -6033,6 +6592,65 @@
             "maxLength": 40
           }
         }
+      },
+      "ClaimDto": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "script",
+              "media"
+            ]
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "stage"
+        ]
+      },
+      "SaveScriptDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 50,
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "SaveMediaDto": {
+        "type": "object",
+        "properties": {
+          "durationSeconds": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "durationSeconds"
+        ]
+      },
+      "FailDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "FavoriteDto": {
         "type": "object",
@@ -6389,6 +7007,10 @@
           "dialect": {
             "type": "string",
             "maxLength": 40
+          },
+          "voiceId": {
+            "type": "string",
+            "maxLength": 100
           }
         },
         "required": [

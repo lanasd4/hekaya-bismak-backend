@@ -38,6 +38,9 @@ erDiagram
 
 ### الإنتاج
 
+الحالات: `draft` ثم `pending` ثم `generating_script` ثم `script_review` ثم `generating_media` ثم `media_review` ثم `published` (و`failed` و`cancelled`). أعمدة الأتمتة في `story_requests`: `kind` (customer / admin_for_user / sample)، `claimed_at` و`attempts` (حجز n8n)، `script_regens` و`media_regens` و`retries`، `regen_note`، `failed_stage` و`failure_reason`، و`audio_path` و`cover_path` و`audio_duration` (الوسائط المولّدة قبل النشر). و`narrators.voice_id` هو صوت التوليد.
+
+
 ```mermaid
 erDiagram
     story_categories ||--o{ story_templates : "تصنف"

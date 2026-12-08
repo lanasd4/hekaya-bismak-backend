@@ -23,7 +23,8 @@
     "verify": "prisma validate && prisma generate && nest build",
     "smoke": "node scripts/smoke-test.js",
     "test": "jest --selectProjects unit",
-    "test:e2e": "jest --selectProjects e2e --runInBand --testTimeout 30000"
+    "test:e2e": "jest --selectProjects e2e --runInBand --testTimeout 30000",
+    "n8n:simulate": "node scripts/n8n-simulator.js"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -193,6 +193,7 @@ model Narrator {
   bio            String?
   samplePath     String? @map("sample_path") // public voice sample
   dialect        String? // e.g. Levantine, Gulf, Egyptian, MSA
+  voiceId        String? @map("voice_id") // the text-to-speech voice the automation uses for this persona
   isActive       Boolean @default(true) @map("is_active")
   // pre-computed statistics (updated atomically)
   ratingSum      Int     @default(0) @map("rating_sum")
@@ -529,6 +530,20 @@ model StoryRequest {
   coverColor      String?   @map("cover_color") // "#3a2fd1": colour theme of the cover
   nameOnCover     Boolean   @default(true) @map("name_on_cover")
   status          String    @default("draft")
+  kind            String    @default("customer") // customer | admin_for_user | sample (a homepage sample story)
+  // automation (n8n) bookkeeping
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(6) // set while an automation run owns the request (lease)
+  attempts        Int       @default(0) // claims in the current stage
+  scriptRegens    Int       @default(0) @map("script_regens")
+  mediaRegens     Int       @default(0) @map("media_regens")
+  retries         Int       @default(0)
+  regenNote       String?   @map("regen_note") // what the reviewer wants changed, passed to the automation
+  failedStage     String?   @map("failed_stage") // script | media
+  failureReason   String?   @map("failure_reason")
+  // generated media, kept on the request until the story is published
+  audioPath       String?   @map("audio_path")
+  coverPath       String?   @map("cover_path")
+  audioDuration   Int?      @map("audio_duration")
   creditId        Int?      @map("credit_id")
   submittedAt     DateTime? @map("submitted_at") @db.Timestamptz(6)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -548,8 +563,9 @@ model StoryRequest {
   reviews   QualityReview[]
 
   @@index([ownerId, createdAt(sort: Desc)])
-  @@index([status, createdAt]) // editors' queue
-  @@index([narratorId, status]) // narrator's queue
+  @@index([status, createdAt]) // reviewers' queue
+  @@index([status, claimedAt]) // automation claim
+  @@index([narratorId, status])
   @@index([childId, templateId]) // "which templates did this child already get?"
   @@map("story_requests")
 }

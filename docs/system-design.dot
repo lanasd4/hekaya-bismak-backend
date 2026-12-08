@@ -6,6 +6,7 @@ digraph system {
 
   client [label="Web / mobile app\n(parents, schools, staff, admin)"];
   qr [label="Printed card / QR\n(public, no login)"];
+  n8n [label="n8n automation\n(writes script, makes audio + cover)"];
 
   subgraph cluster_api {
     label="NestJS API (one process)"; color="#3a2fd1"; style=rounded;
@@ -23,6 +24,7 @@ digraph system {
 
   client -> guards [label="HTTPS / REST + Bearer token"];
   qr -> guards [label="GET /l/{code}, /q/{token}, /class/{code}"];
+  n8n -> guards [label="x-automation-key\n/automation/*"];
   guards -> http;
   http -> prisma;
   prisma -> db [label="SQL"];

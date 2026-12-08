@@ -41,7 +41,7 @@ export class AdminService {
     const user = await this.prisma.$transaction(async (tx) => {
       const u = await tx.user.create({ data: { email, passwordHash, name: dto.name.trim(), role: dto.role }, select: safeUserSelect });
       if (dto.role === Role.NARRATOR) {
-        await tx.narrator.create({ data: { userId: u.id, displayName: dto.displayName!.trim(), bio: dto.bio?.trim(), dialect: dto.dialect?.trim() } });
+        await tx.narrator.create({ data: { userId: u.id, displayName: dto.displayName!.trim(), bio: dto.bio?.trim(), dialect: dto.dialect?.trim(), voiceId: dto.voiceId?.trim() } });
       }
       return u;
     }, TX_OPTIONS);
