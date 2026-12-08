@@ -41,7 +41,7 @@
         260,
         200
       ],
-      "notes": "The only node you edit: the backend address and the provider (mock = no external service, openai = real text, voice and picture).",
+      "notes": "The only node you edit: the backend address and the provider (mock = no external service, gemini = free Google AI, openai = paid OpenAI).",
       "notesInFlow": true,
       "parameters": {
         "assignments": {
@@ -86,6 +86,36 @@
               "id": "a7",
               "name": "imageModel",
               "value": "gpt-image-1",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "geminiBaseUrl",
+              "value": "https://generativelanguage.googleapis.com",
+              "type": "string"
+            },
+            {
+              "id": "a9",
+              "name": "geminiTextModel",
+              "value": "gemini-2.5-flash",
+              "type": "string"
+            },
+            {
+              "id": "a10",
+              "name": "geminiTtsModel",
+              "value": "gemini-2.5-flash-preview-tts",
+              "type": "string"
+            },
+            {
+              "id": "a11",
+              "name": "geminiVoice",
+              "value": "Kore",
+              "type": "string"
+            },
+            {
+              "id": "a12",
+              "name": "geminiImageModel",
+              "value": "gemini-2.5-flash-image",
               "type": "string"
             }
           ]
@@ -147,7 +177,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// n8n Code node: \"Write the script\"  (mode: Run Once for All Items)\n// Input: one item per claimed request (the body of POST /automation/claim -> data.items[]).\n// Output: one item per request:  { requestId, ok: true, text }  or  { requestId, ok: false, error }\n// Provider \"mock\" (default): the template filled with the child's values (the backend's suggestedScript). Nothing leaves n8n.\n// Provider \"openai\": a chat model writes the story. The child's first name, friend, pet and city are sent to OpenAI.\nconst cfg = $('Settings').first().json;\nconst helpers = this.helpers;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const r = items[i].json;\n  try {\n    const text = cfg.provider === 'openai' ? await openaiScript(r) : r.suggestedScript;\n    if (typeof text !== 'string' || text.trim().length < 50) throw new Error('The generated script is too short (the backend needs at least 50 characters)');\n    out.push({ json: { requestId: r.requestId, ok: true, text: text.trim().slice(0, 19000) }, pairedItem: { item: i } });\n  } catch (e) {\n    out.push({ json: { requestId: r.requestId, ok: false, error: String((e && e.message) || e).slice(0, 400) }, pairedItem: { item: i } });\n  }\n}\nreturn out;\n\nasync function openaiScript(r) {\n  const key = $env.OPENAI_API_KEY;\n  if (!key) throw new Error('OPENAI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');\n  const p = r.personalization || {};\n  const words = Math.round((r.durationMinutes || 5) * 120);\n  const arabic = r.language !== 'en';\n  const brief = [\n    `Write in ${arabic ? 'simple, warm Arabic' : 'simple, warm English'}.`,\n    `Length: about ${words} words (read aloud at a calm pace).`,\n    `Hero: ${p.child_name}${p.gender ? ` (${p.gender === 'girl' ? 'a girl' : 'a boy'})` : ''}.`,\n    p.friend_name ? `Best friend: ${p.friend_name}.` : '',\n    p.pet_name ? `Pet: ${p.pet_name}${p.pet_type ? ` (${p.pet_type})` : ''}.` : '',\n    p.city ? `City: ${p.city}.` : '',\n    p.interest ? `Loves: ${p.interest}.` : '',\n    p.dedication ? `End with this dedication: ${p.dedication}` : '',\n    r.values && r.values.length ? `Gently teach these values: ${r.values.join(', ')}.` : '',\n    r.reviewerNote ? `A reviewer rejected the previous version. Their note: ${r.reviewerNote}` : '',\n    `Story idea (follow it): ${r.template.title}. ${r.template.summary || ''}`,\n    `Draft to improve and extend (keep the same plot):\\n${r.suggestedScript}`,\n  ].filter(Boolean).join('\\n');\n  const res = await helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.openai.com/v1/chat/completions',\n    headers: { Authorization: `Bearer ${key}` },\n    body: {\n      model: cfg.textModel,\n      messages: [\n        { role: 'system', content: 'You write calm bedtime stories for young children. Output ONLY the story text: no title, no notes, no markdown. Nothing scary or violent. Happy ending.' },\n        { role: 'user', content: brief },\n      ],\n    },\n    json: true,\n  });\n  return res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;\n}\n"
+        "jsCode": "// n8n Code node: \"Write the script\"  (mode: Run Once for All Items)\n// Input: one item per claimed request (the body of POST /automation/claim -> data.items[]).\n// Output: one item per request:  { requestId, ok: true, text }  or  { requestId, ok: false, error }\n// Provider \"mock\" (default): the template filled with the child's values (the backend's suggestedScript). Nothing leaves n8n.\n// Provider \"openai\" or \"gemini\": a model writes the story. The child's first name, friend, pet and city are sent to that service.\n// (Gemini free tier: Google may use the content to improve its products - use it for demos, not for real children's data.)\nconst cfg = $('Settings').first().json;\nconst helpers = this.helpers;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const r = items[i].json;\n  try {\n    const text = cfg.provider === 'openai' ? await openaiScript(r) : cfg.provider === 'gemini' ? await geminiScript(r) : r.suggestedScript;\n    if (typeof text !== 'string' || text.trim().length < 50) throw new Error('The generated script is too short (the backend needs at least 50 characters)');\n    out.push({ json: { requestId: r.requestId, ok: true, text: text.trim().slice(0, 19000) }, pairedItem: { item: i } });\n  } catch (e) {\n    out.push({ json: { requestId: r.requestId, ok: false, error: String((e && e.message) || e).slice(0, 400) }, pairedItem: { item: i } });\n  }\n}\nreturn out;\n\nfunction briefOf(r) {\n  const p = r.personalization || {};\n  const words = Math.round((r.durationMinutes || 5) * 120);\n  const arabic = r.language !== 'en';\n  const brief = [\n    `Write in ${arabic ? 'simple, warm Arabic' : 'simple, warm English'}.`,\n    `Length: about ${words} words (read aloud at a calm pace).`,\n    `Hero: ${p.child_name}${p.gender ? ` (${p.gender === 'girl' ? 'a girl' : 'a boy'})` : ''}.`,\n    p.friend_name ? `Best friend: ${p.friend_name}.` : '',\n    p.pet_name ? `Pet: ${p.pet_name}${p.pet_type ? ` (${p.pet_type})` : ''}.` : '',\n    p.city ? `City: ${p.city}.` : '',\n    p.interest ? `Loves: ${p.interest}.` : '',\n    p.dedication ? `End with this dedication: ${p.dedication}` : '',\n    r.values && r.values.length ? `Gently teach these values: ${r.values.join(', ')}.` : '',\n    r.reviewerNote ? `A reviewer rejected the previous version. Their note: ${r.reviewerNote}` : '',\n    `Story idea (follow it): ${r.template.title}. ${r.template.summary || ''}`,\n    `Draft to improve and extend (keep the same plot):\\n${r.suggestedScript}`,\n  ].filter(Boolean).join('\\n');\n  return brief;\n}\n\nfunction systemText() {\n  return 'You write calm bedtime stories for young children. Output ONLY the story text: no title, no notes, no markdown. Nothing scary or violent. Happy ending.';\n}\n\nasync function geminiScript(r) {\n  const key = $env.GEMINI_API_KEY;\n  if (!key) throw new Error('GEMINI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');\n  const res = await helpers.httpRequest({\n    method: 'POST',\n    url: `${cfg.geminiBaseUrl}/v1beta/models/${cfg.geminiTextModel}:generateContent`,\n    headers: { 'x-goog-api-key': key },\n    body: { systemInstruction: { parts: [{ text: systemText() }] }, contents: [{ role: 'user', parts: [{ text: briefOf(r) }] }] },\n    json: true,\n  });\n  const parts = res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts;\n  return parts && parts.map((p) => p.text || '').join('');\n}\n\nasync function openaiScript(r) {\n  const key = $env.OPENAI_API_KEY;\n  if (!key) throw new Error('OPENAI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');\n  const brief = briefOf(r);\n  const res = await helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.openai.com/v1/chat/completions',\n    headers: { Authorization: `Bearer ${key}` },\n    body: {\n      model: cfg.textModel,\n      messages: [\n        { role: 'system', content: systemText() },\n        { role: 'user', content: brief },\n      ],\n    },\n    json: true,\n  });\n  return res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;\n}\n"
       }
     },
     {

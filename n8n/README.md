@@ -49,3 +49,13 @@ docker compose exec n8n n8n import:workflow --separate --input=/workflows
 - كل workflow يعمل **كل دقيقة** ويحجز حتى `claimLimit` طلبات (3). إذا انهار التشغيل، الباك بيسلّم الطلب لتشغيل تاني بعد 15 دقيقة.
 - أي خطأ بالتوليد: عقدة **Report failure** بتبلّغ الباك، والطلب بيصير `failed` مع السبب، والمراجع بيعيد المحاولة من الداشبورد.
 - لتعديل الكود: غيّروا `code/*.js` ثم `node build.js`.
+
+## Free AI: Gemini
+
+In the **Settings** node of both workflows set `provider` to `gemini`, and put a free key from <https://aistudio.google.com/apikey> in `.env` as `GEMINI_API_KEY`.
+Models are Settings fields (`geminiTextModel`, `geminiTtsModel`, `geminiVoice`, `geminiImageModel`); Google renames preview models often, so change them there if a call returns 404.
+A narrator's `voiceId` is used as the Gemini voice when it is a Gemini voice name (for example `Puck`, `Kore`), otherwise `geminiVoice`.
+
+**Status of this provider:** the code is tested against a local mock that returns Gemini's documented response shape (text, PCM audio, inline image). It has **not** been run against the real Gemini API yet: do one real run with a test request first.
+**Privacy:** on the free tier Google may use prompts to improve its products. The script prompt contains the child's first name, friend, pet and city, so use fake data for demos.
+Free-tier quotas are small (a few requests per minute for TTS and images): keep `claimLimit` at 1-3.

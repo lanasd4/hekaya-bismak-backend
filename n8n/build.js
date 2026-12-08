@@ -11,7 +11,7 @@ const DEFAULT_URL = 'https://hekaya-api-6e46.onrender.com';
 
 const settings = (position) => ({
   id: 'settings', name: 'Settings', type: 'n8n-nodes-base.set', typeVersion: 3.4, position,
-  notes: 'The only node you edit: the backend address and the provider (mock = no external service, openai = real text, voice and picture).',
+  notes: 'The only node you edit: the backend address and the provider (mock = no external service, gemini = free Google AI, openai = paid OpenAI).',
   notesInFlow: true,
   parameters: {
     assignments: {
@@ -23,6 +23,11 @@ const settings = (position) => ({
         { id: 'a5', name: 'ttsModel', value: 'tts-1', type: 'string' },
         { id: 'a6', name: 'ttsVoice', value: 'alloy', type: 'string' },
         { id: 'a7', name: 'imageModel', value: 'gpt-image-1', type: 'string' },
+        { id: 'a8', name: 'geminiBaseUrl', value: 'https://generativelanguage.googleapis.com', type: 'string' },
+        { id: 'a9', name: 'geminiTextModel', value: 'gemini-2.5-flash', type: 'string' },
+        { id: 'a10', name: 'geminiTtsModel', value: 'gemini-2.5-flash-preview-tts', type: 'string' },
+        { id: 'a11', name: 'geminiVoice', value: 'Kore', type: 'string' },
+        { id: 'a12', name: 'geminiImageModel', value: 'gemini-2.5-flash-image', type: 'string' },
       ],
     },
     options: {},

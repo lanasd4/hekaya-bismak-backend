@@ -2,6 +2,7 @@
 // Input: one item per claimed request (POST /automation/claim with stage "media").
 // Output: { json: { requestId, ok: true, durationSeconds }, binary: { audio, cover } }  or  { json: { requestId, ok: false, error } }
 // Provider "mock" (default): a short melody and a plain gradient picture in the cover colour. Nothing leaves n8n.
+// Provider "gemini": Gemini speech (raw 24 kHz PCM, wrapped into WAV here) and a Gemini image model for the cover.
 // Provider "openai": text-to-speech for the approved script (the voice is voice.voiceId) and an image model for the cover.
 const cfg = $('Settings').first().json;
 const helpers = this.helpers;
@@ -11,9 +12,9 @@ const out = [];
 for (let i = 0; i < items.length; i++) {
   const r = items[i].json;
   try {
-    const openai = cfg.provider === 'openai';
-    const audio = openai ? await openaiAudio(r) : mockAudio();
-    const cover = openai ? await openaiCover(r) : { buffer: mockCover(r.cover && r.cover.color), mime: 'image/png', ext: 'png' };
+    const p = cfg.provider;
+    const audio = p === 'openai' ? await openaiAudio(r) : p === 'gemini' ? await geminiAudio(r) : mockAudio();
+    const cover = p === 'openai' ? await openaiCover(r) : p === 'gemini' ? await geminiCover(r) : { buffer: mockCover(r.cover && r.cover.color), mime: 'image/png', ext: 'png' };
     out.push({
       json: { requestId: r.requestId, ok: true, durationSeconds: audio.durationSeconds },
       binary: {
@@ -115,6 +116,59 @@ function splitText(text, max) {
   }
   if (cur) chunks.push(cur);
   return chunks.flatMap((c) => (c.length > max ? c.match(new RegExp(`.{1,${max}}`, 'gs')) : [c]));
+}
+
+function geminiVoices() {
+  return ['zephyr','puck','charon','kore','fenrir','leda','orus','aoede','callirrhoe','autonoe','enceladus','iapetus','umbriel','algieba','despina','erinome','algenib','rasalgethi','laomedeia','achernar','alnilam','schedar','gacrux','pulcherrima','achird','zubenelgenubi','vindemiatrix','sadachbia','sadaltager','sulafat'];
+}
+
+function geminiPrompt(r) {
+  const style = r.narrator && r.narrator.name ? `in the warm voice of a storyteller named ${r.narrator.name}` : 'in a warm, calm voice';
+  return (text) => `Read this bedtime story slowly ${style}:\n${text}`;
+}
+
+async function geminiAudio(r) {
+  const key = $env.GEMINI_API_KEY;
+  if (!key) throw new Error('GEMINI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');
+  const wanted = String((r.voice && r.voice.voiceId) || '').toLowerCase();
+  const voice = geminiVoices().includes(wanted) ? wanted.charAt(0).toUpperCase() + wanted.slice(1) : cfg.geminiVoice;
+  const wrap = geminiPrompt(r);
+  const parts = [];
+  for (const input of splitText(r.approvedScript, 3000)) {
+    const res = await helpers.httpRequest({
+      method: 'POST',
+      url: `${cfg.geminiBaseUrl}/v1beta/models/${cfg.geminiTtsModel}:generateContent`,
+      headers: { 'x-goog-api-key': key },
+      body: {
+        contents: [{ parts: [{ text: wrap(input) }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+      },
+      json: true,
+    });
+    const part = res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts.find((x) => x.inlineData && x.inlineData.data);
+    if (!part) throw new Error('Gemini returned no audio');
+    parts.push(Buffer.from(part.inlineData.data, 'base64')); // 16-bit mono PCM, 24000 Hz
+  }
+  const pcm = Buffer.concat(parts);
+  return { buffer: wavFile(pcm, 24000, 1, 16), durationSeconds: Math.max(10, Math.round(pcm.length / 48000)) };
+}
+
+async function geminiCover(r) {
+  const key = $env.GEMINI_API_KEY;
+  if (!key) throw new Error('GEMINI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');
+  const style = r.artStyle ? r.artStyle.name : 'soft children storybook illustration';
+  const prompt = `A warm, friendly cover illustration for a children's bedtime story. Style: ${style}. ${r.cover && r.cover.color ? `Dominant colour: ${r.cover.color}. ` : ''}Story: ${r.template.title}. Do not write any text or letters in the image.`;
+  const res = await helpers.httpRequest({
+    method: 'POST',
+    url: `${cfg.geminiBaseUrl}/v1beta/models/${cfg.geminiImageModel}:generateContent`,
+    headers: { 'x-goog-api-key': key },
+    body: { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE'] } },
+    json: true,
+  });
+  const part = res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts && res.candidates[0].content.parts.find((x) => x.inlineData && x.inlineData.data);
+  if (!part) throw new Error('Gemini returned no picture');
+  const mime = part.inlineData.mimeType || 'image/png';
+  return { buffer: Buffer.from(part.inlineData.data, 'base64'), mime, ext: mime.includes('jpeg') ? 'jpg' : 'png' };
 }
 
 async function openaiAudio(r) {

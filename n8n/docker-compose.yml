@@ -16,6 +16,7 @@ services:
       # the Code nodes read OPENAI_API_KEY; without this n8n hides environment variables from them
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # true behind HTTPS. Set to false only for http://localhost
       N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-true}
       N8N_DIAGNOSTICS_ENABLED: "false"
