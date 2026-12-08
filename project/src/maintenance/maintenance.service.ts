@@ -1,6 +1,8 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Job, Queue } from 'bullmq';
+import { LEASE_MINUTES } from '../common/config/automation.config';
 import { SessionsService } from '../auth/sessions.service';
 import { GiftStatus } from '../common/enums';
 import { deleteStoredFile } from '../common/files/upload.util';
@@ -29,7 +31,9 @@ export class MaintenanceScheduler implements OnModuleInit {
       await this.queue.upsertJobScheduler('nightly', { pattern: '10 0 * * *', tz }, { name: 'nightly' });
       // every day at 03:30: purge deleted children (after 30 days), dead sessions / tokens, stale payments
       await this.queue.upsertJobScheduler('cleanup', { pattern: '30 3 * * *', tz }, { name: 'cleanup' });
-      this.logger.log('Scheduled jobs registered: nightly (00:10), cleanup (03:30)');
+      // every 2 minutes: wake the n8n production line when there is work (only when N8N_WEBHOOK_URL is set)
+      await this.queue.upsertJobScheduler('pipeline-kick', { every: 2 * 60 * 1000 }, { name: 'pipeline-kick', opts: { removeOnComplete: true, removeOnFail: 20, attempts: 1 } });
+      this.logger.log('Scheduled jobs registered: nightly (00:10), cleanup (03:30), pipeline-kick (every 2 min)');
     } catch (e) {
       this.logger.error(`Could not register scheduled jobs (is Redis running?): ${(e as Error).message}`);
     }
@@ -65,9 +69,46 @@ export class MaintenanceProcessor extends WorkerHost {
         this.logger.log(`Cleanup: ${JSON.stringify({ sessions, purged, stalePayments })}`);
         return { sessions, purged, stalePayments };
       }
+      case 'pipeline-kick':
+        return this.kickPipeline();
       default:
         this.logger.warn(`Unknown maintenance job "${job.name}"`);
     }
+  }
+
+  /**
+   * n8n on a free host sleeps when idle, so it cannot poll. When a request is waiting for a stage (new, or its run vanished
+   * and the lease ended) we call the n8n webhook, which wakes it; the workflow then claims the work itself (claim is atomic,
+   * so a repeated kick is harmless). Nothing waiting -> no call, and the sleeping n8n stays asleep.
+   */
+  private async kickPipeline() {
+    const base = (process.env.N8N_WEBHOOK_URL ?? '').replace(/\/+$/, '');
+    if (!base) return { skipped: 'N8N_WEBHOOK_URL is not set' };
+    const lease = LEASE_MINUTES();
+    const [row] = await this.prisma.$queryRaw<{ script: number; media: number }[]>(Prisma.sql`
+      SELECT
+        count(*) FILTER (WHERE status = 'pending' OR (status = 'generating_script' AND claimed_at < now() - make_interval(mins => ${lease}::int)))::int AS script,
+        count(*) FILTER (WHERE status = 'generating_media' AND (claimed_at IS NULL OR claimed_at < now() - make_interval(mins => ${lease}::int)))::int AS media
+      FROM story_requests`);
+    const result: Record<string, unknown> = { script: row?.script ?? 0, media: row?.media ?? 0 };
+    for (const stage of ['script', 'media'] as const) {
+      const waiting = row?.[stage] ?? 0;
+      if (waiting === 0) continue;
+      try {
+        const res = await fetch(`${base}/hekaya-kick-${stage}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-automation-key': process.env.AUTOMATION_API_KEY ?? '' },
+          body: JSON.stringify({ waiting }),
+          signal: AbortSignal.timeout(90_000),
+        });
+        this.logger.log(`Pipeline kick (${stage}): ${waiting} waiting, n8n answered ${res.status}`);
+        result[`${stage}Status`] = res.status;
+      } catch (e) {
+        this.logger.warn(`Pipeline kick (${stage}) failed (n8n asleep or down?): ${(e as Error).message}`); // the next tick tries again
+        result[`${stage}Error`] = (e as Error).message;
+      }
+    }
+    return result;
   }
 
   private async expireGifts(): Promise<number> {

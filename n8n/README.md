@@ -59,3 +59,25 @@ A narrator's `voiceId` is used as the Gemini voice when it is a Gemini voice nam
 **Status of this provider:** the code is tested against a local mock that returns Gemini's documented response shape (text, PCM audio, inline image). It has **not** been run against the real Gemini API yet: do one real run with a test request first.
 **Privacy:** on the free tier Google may use prompts to improve its products. The script prompt contains the child's first name, friend, pet and city, so use fake data for demos.
 Free-tier quotas are small (a few requests per minute for TTS and images): keep `claimLimit` at 1-3.
+
+## Hosting n8n online
+
+**Render free does not work:** n8n needs about 550 MB at start (measured); the free plan has 512 MB (n8n was killed for running out of memory with a 400 MB heap cap), it also sleeps after 15 minutes and has no disk. Use Render's paid plan (2 GB) or any VM with at least 1 GB (for example Oracle Cloud Always Free).
+
+The `Dockerfile` here is for such a host. On every start it creates the credential and imports and publishes both workflows from environment variables, so nothing secret is stored in the image:
+
+| Variable | Meaning |
+|---|---|
+| `N8N_ENCRYPTION_KEY` | any long random text, keep it fixed |
+| `AUTOMATION_API_KEY` | the same value as on the backend |
+| `HEKAYA_API_URL` | `https://hekaya-api-6e46.onrender.com` |
+| `AI_PROVIDER` | `mock` (default) or `gemini` + `GEMINI_API_KEY` |
+| `WEBHOOK_URL` | the public address of this n8n (so n8n knows its webhook address) |
+| `NODE_OPTIONS` | `--max-old-space-size=700` on a 1 GB host |
+
+Then set `N8N_WEBHOOK_URL=https://<your-n8n>/webhook` on the backend: every 2 minutes the backend checks for waiting requests and, only if there are some, calls `/webhook/hekaya-kick-script` and `/webhook/hekaya-kick-media` (header `x-automation-key`), which also wakes a host that sleeps. The webhook answers 403 without the key (tested).
+Tested locally: image build, first start on an empty database, import, publish, and the webhook with and without the key. Not tested: a real hosted deployment and a Postgres-backed n8n (set `DB_TYPE=postgresdb` and `DB_POSTGRESDB_*` for that).
+
+## Demo day (recommended)
+
+Run n8n on your own laptop with `docker compose up -d` (steps above) and keep the provider on `mock`: nothing external is needed and it is the tested path.

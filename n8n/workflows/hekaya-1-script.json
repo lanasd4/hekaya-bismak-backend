@@ -33,6 +33,32 @@
       "parameters": {}
     },
     {
+      "id": "script-kick",
+      "name": "Kick from the backend",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        440
+      ],
+      "webhookId": "hekaya-kick-script",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hekayaAutomationKey",
+          "name": "Hekaya automation key"
+        }
+      },
+      "notes": "The backend calls this when a request waits (it also wakes a sleeping free-hosted n8n). Needs the same x-automation-key header.",
+      "notesInFlow": true,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hekaya-kick-script",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
       "id": "script-settings",
       "name": "Settings",
       "type": "n8n-nodes-base.set",
@@ -328,6 +354,17 @@
       ]
     },
     "Run now": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kick from the backend": {
       "main": [
         [
           {

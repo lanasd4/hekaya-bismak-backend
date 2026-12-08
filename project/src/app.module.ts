@@ -58,6 +58,7 @@ import { UsersModule } from './users/users.module';
         CRON_TZ: Joi.string().allow('').optional(),
         // service key of the automation (n8n): at least 32 characters; without it the /automation routes answer 503
         AUTOMATION_API_KEY: Joi.string().min(32).allow('').optional(),
+        N8N_WEBHOOK_URL: Joi.string().uri().allow('').optional(),
         AUTOMATION_LEASE_MINUTES: Joi.number().integer().min(1).default(15),
         AUTOMATION_MAX_ATTEMPTS: Joi.number().integer().min(1).default(5),
         MAX_REGENERATIONS: Joi.number().integer().min(0).default(3),

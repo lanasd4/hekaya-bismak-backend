@@ -39,6 +39,12 @@ const triggers = (y) => [
   { id: 'manual', name: 'Run now', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [0, y + 160], parameters: {} },
 ];
 
+const kick = (stage, y) => ({
+  id: 'kick', name: 'Kick from the backend', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, y], webhookId: `hekaya-kick-${stage}`, credentials: CREDENTIAL,
+  notes: 'The backend calls this when a request waits (it also wakes a sleeping free-hosted n8n). Needs the same x-automation-key header.', notesInFlow: true,
+  parameters: { httpMethod: 'POST', path: `hekaya-kick-${stage}`, authentication: 'headerAuth', responseMode: 'onReceived', options: {} },
+});
+
 const claim = (stage, position) => ({
   id: 'claim', name: `Claim ${stage} requests`, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position, credentials: CREDENTIAL,
   notes: 'Takes the next requests of this stage. Nobody else receives them.', notesInFlow: true,
@@ -74,6 +80,7 @@ function build(kind) {
   const prev = media ? 'Make audio and cover' : 'Write the script';
   const nodes = [
     ...triggers(120),
+    kick(media ? 'media' : 'script', 440),
     settings([260, 200]),
     claim(media ? 'media' : 'script', [520, 200]),
     split([780, 200]),
@@ -117,11 +124,13 @@ function build(kind) {
       },
     },
   ];
-  const N = { claim: nodes[3].name, ok: nodes[6].name, handin: nodes[7].name };
+  const named = (id) => nodes.find((n) => n.id === id).name;
+  const N = { claim: named('claim'), ok: named('ok'), handin: named('handin') };
   const to = (node) => ({ node, type: 'main', index: 0 });
   const connections = {
     'Every minute': { main: [[to('Settings')]] },
     'Run now': { main: [[to('Settings')]] },
+    'Kick from the backend': { main: [[to('Settings')]] },
     Settings: { main: [[to(N.claim)]] },
     [N.claim]: { main: [[to('One item per request')]] },
     'One item per request': { main: [[to(prev)]] },
