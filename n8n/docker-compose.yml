@@ -1,0 +1,28 @@
+# n8n for Hekaya Bismak: runs the two workflows (script, audio + cover).
+#   cp .env.example .env     # fill N8N_ENCRYPTION_KEY (and OPENAI_API_KEY if you use the openai provider)
+#   docker compose up -d     # then open http://localhost:5678
+# Import the workflows and create the key credential: see README.md
+services:
+  n8n:
+    image: n8nio/n8n:3.5.4   # the version the workflows were tested on
+    container_name: hekaya-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      GENERIC_TIMEZONE: ${TZ:-UTC}
+      TZ: ${TZ:-UTC}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
+      # the Code nodes read OPENAI_API_KEY; without this n8n hides environment variables from them
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # true behind HTTPS. Set to false only for http://localhost
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-true}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+
+volumes:
+  n8n_data:

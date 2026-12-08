@@ -6,6 +6,7 @@
 | Swagger | [swagger.json](swagger.json) (والنسخة الحية على `/docs`) |
 | Project Overview | [docs/Project_Overview.md](docs/Project_Overview.md) |
 | ربط n8n ودورة الإنتاج | [docs/N8N_Integration.md](docs/N8N_Integration.md) |
+| workflows جاهزة لـ n8n | [n8n](n8n/README.md) |
 | Database Design (ERD) | [الشرح والمخططات المبسطة](docs/Database_Design.md) ثم [المخطط الكامل](docs/erd.svg) |
 | Testing | [test](test/README.md) |
 | CI/CD | [.github/workflows/ci.yml](.github/workflows/ci.yml) (ونسخة GitLab: [.gitlab-ci.yml](.gitlab-ci.yml)) |
@@ -22,6 +23,7 @@ docs/            المخططات وملفات التوثيق
 project/         الكود المصدري (src, prisma, Docker)
 test/            اختبارات unit و e2e
 swagger.json     توثيق الـ API
+n8n/             workflows جاهزة للاستيراد وتشغيل n8n
 .github/         البناء والاختبار والنشر (GitHub Actions)
 .gitlab-ci.yml   النسخة المقابلة لـ GitLab
 ```

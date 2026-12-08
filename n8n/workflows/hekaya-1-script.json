@@ -1,0 +1,402 @@
+{
+  "name": "Hekaya 1 - Script",
+  "nodes": [
+    {
+      "id": "script-schedule",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "script-manual",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        280
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "script-settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        200
+      ],
+      "notes": "The only node you edit: the backend address and the provider (mock = no external service, openai = real text, voice and picture).",
+      "notesInFlow": true,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "baseUrl",
+              "value": "https://hekaya-api-6e46.onrender.com",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "provider",
+              "value": "mock",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "claimLimit",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "a4",
+              "name": "textModel",
+              "value": "gpt-4o-mini",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "ttsModel",
+              "value": "tts-1",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "ttsVoice",
+              "value": "alloy",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "imageModel",
+              "value": "gpt-image-1",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "script-claim",
+      "name": "Claim script requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hekayaAutomationKey",
+          "name": "Hekaya automation key"
+        }
+      },
+      "notes": "Takes the next requests of this stage. Nobody else receives them.",
+      "notesInFlow": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.baseUrl + '/automation/claim' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: 'script', limit: $json.claimLimit }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "script-split",
+      "name": "One item per request",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {
+        "fieldToSplitOut": "data.items",
+        "options": {}
+      }
+    },
+    {
+      "id": "script-code",
+      "name": "Write the script",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// n8n Code node: \"Write the script\"  (mode: Run Once for All Items)\n// Input: one item per claimed request (the body of POST /automation/claim -> data.items[]).\n// Output: one item per request:  { requestId, ok: true, text }  or  { requestId, ok: false, error }\n// Provider \"mock\" (default): the template filled with the child's values (the backend's suggestedScript). Nothing leaves n8n.\n// Provider \"openai\": a chat model writes the story. The child's first name, friend, pet and city are sent to OpenAI.\nconst cfg = $('Settings').first().json;\nconst helpers = this.helpers;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const r = items[i].json;\n  try {\n    const text = cfg.provider === 'openai' ? await openaiScript(r) : r.suggestedScript;\n    if (typeof text !== 'string' || text.trim().length < 50) throw new Error('The generated script is too short (the backend needs at least 50 characters)');\n    out.push({ json: { requestId: r.requestId, ok: true, text: text.trim().slice(0, 19000) }, pairedItem: { item: i } });\n  } catch (e) {\n    out.push({ json: { requestId: r.requestId, ok: false, error: String((e && e.message) || e).slice(0, 400) }, pairedItem: { item: i } });\n  }\n}\nreturn out;\n\nasync function openaiScript(r) {\n  const key = $env.OPENAI_API_KEY;\n  if (!key) throw new Error('OPENAI_API_KEY is not set in n8n (and N8N_BLOCK_ENV_ACCESS_IN_NODE must be false)');\n  const p = r.personalization || {};\n  const words = Math.round((r.durationMinutes || 5) * 120);\n  const arabic = r.language !== 'en';\n  const brief = [\n    `Write in ${arabic ? 'simple, warm Arabic' : 'simple, warm English'}.`,\n    `Length: about ${words} words (read aloud at a calm pace).`,\n    `Hero: ${p.child_name}${p.gender ? ` (${p.gender === 'girl' ? 'a girl' : 'a boy'})` : ''}.`,\n    p.friend_name ? `Best friend: ${p.friend_name}.` : '',\n    p.pet_name ? `Pet: ${p.pet_name}${p.pet_type ? ` (${p.pet_type})` : ''}.` : '',\n    p.city ? `City: ${p.city}.` : '',\n    p.interest ? `Loves: ${p.interest}.` : '',\n    p.dedication ? `End with this dedication: ${p.dedication}` : '',\n    r.values && r.values.length ? `Gently teach these values: ${r.values.join(', ')}.` : '',\n    r.reviewerNote ? `A reviewer rejected the previous version. Their note: ${r.reviewerNote}` : '',\n    `Story idea (follow it): ${r.template.title}. ${r.template.summary || ''}`,\n    `Draft to improve and extend (keep the same plot):\\n${r.suggestedScript}`,\n  ].filter(Boolean).join('\\n');\n  const res = await helpers.httpRequest({\n    method: 'POST',\n    url: 'https://api.openai.com/v1/chat/completions',\n    headers: { Authorization: `Bearer ${key}` },\n    body: {\n      model: cfg.textModel,\n      messages: [\n        { role: 'system', content: 'You write calm bedtime stories for young children. Output ONLY the story text: no title, no notes, no markdown. Nothing scary or violent. Happy ending.' },\n        { role: 'user', content: brief },\n      ],\n    },\n    json: true,\n  });\n  return res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;\n}\n"
+      }
+    },
+    {
+      "id": "script-ok",
+      "name": "Script ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok-1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "script-handin",
+      "name": "Hand in the script",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hekayaAutomationKey",
+          "name": "Hekaya automation key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.baseUrl + '/automation/requests/' + $json.requestId + '/script' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "script-refused",
+      "name": "Refused by the backend?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "refused-1",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 400,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "script-fail",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        280
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hekayaAutomationKey",
+          "name": "Hekaya automation key"
+        }
+      },
+      "notes": "Tells the backend this run cannot finish: the request becomes \"failed\" and a reviewer can retry it from the dashboard.",
+      "notesInFlow": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.baseUrl + '/automation/requests/' + ($json.requestId ?? $('Write the script').item.json.requestId) + '/fail' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ reason: $json.error ?? ('The backend refused the script: ' + $json.statusCode + ' ' + JSON.stringify(($json.body && $json.body.message) || '')) }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Claim script requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim script requests": {
+      "main": [
+        [
+          {
+            "node": "One item per request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per request": {
+      "main": [
+        [
+          {
+            "node": "Write the script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the script": {
+      "main": [
+        [
+          {
+            "node": "Script ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Script ready?": {
+      "main": [
+        [
+          {
+            "node": "Hand in the script",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand in the script": {
+      "main": [
+        [
+          {
+            "node": "Refused by the backend?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refused by the backend?": {
+      "main": [
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
