@@ -25,6 +25,8 @@ export class CreateRequestDto {
   @IsOptional() @IsArray() @ArrayMaxSize(6) @IsInt({ each: true }) valueIds?: number[];
   // A behaviour the parent typed themselves (not in the list), e.g. "brushing teeth"; the script writer weaves it in
   @IsOptional() @IsString() @MaxLength(60) customValue?: string;
+  // the same, several at once (up to 3)
+  @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) @MaxLength(60, { each: true }) customValues?: string[];
 
   // Step 4: drawing style (GET /art-styles), cover colour and whether the child's name is printed on the cover
   @IsOptional() @IsInt() artStyleId?: number;

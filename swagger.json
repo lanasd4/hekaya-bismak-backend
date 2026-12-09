@@ -6424,6 +6424,15 @@
             "type": "string",
             "maxLength": 60,
             "description": "A behaviour the parent typed (not in the list), e.g. brushing teeth; the script writer weaves it in"
+          },
+          "customValues": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "description": "Up to 3 behaviours the parent typed, woven into the story"
           }
         },
         "required": [
@@ -6508,6 +6517,15 @@
             "type": "string",
             "maxLength": 60,
             "description": "A behaviour the parent typed (not in the list), e.g. brushing teeth; the script writer weaves it in"
+          },
+          "customValues": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "description": "Up to 3 behaviours the parent typed, woven into the story"
           }
         },
         "required": [
