@@ -167,6 +167,7 @@ export class RequestsService {
     };
     for (const [k, v] of Object.entries(overrides)) if (v) (fields as Record<string, unknown>)[k] = cleanText(v);
     if (dto.dedication) fields.dedication = cleanText(dto.dedication, 300);
+    if (dto.customValue && cleanText(dto.customValue)) fields.custom_value = cleanText(dto.customValue);
 
     // ---- step 2 / 4 choices ----
     const valueIds = [...new Set(dto.valueIds ?? [])];

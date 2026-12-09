@@ -9,7 +9,7 @@
  */
 export const PERSONALIZATION_KEYS = ['child_name', 'friend_name', 'pet_name', 'pet_type', 'city', 'age', 'interest', 'dedication'] as const;
 export type PersonalizationKey = (typeof PERSONALIZATION_KEYS)[number];
-export type PersonalizationFields = Partial<Record<PersonalizationKey, string>> & { gender?: 'boy' | 'girl' | null };
+export type PersonalizationFields = Partial<Record<PersonalizationKey, string>> & { gender?: 'boy' | 'girl' | null; custom_value?: string };
 
 // What a narrator reads when the parent left an optional field empty (the story still sounds natural)
 const FALLBACKS: Record<'ar' | 'en', Record<PersonalizationKey, string>> = {

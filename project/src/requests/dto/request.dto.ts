@@ -23,6 +23,8 @@ export class CreateRequestDto {
 
   // Step 2: the educational values to weave into the story (categories of kind "value": honesty, sharing, courage ...)
   @IsOptional() @IsArray() @ArrayMaxSize(6) @IsInt({ each: true }) valueIds?: number[];
+  // A behaviour the parent typed themselves (not in the list), e.g. "brushing teeth"; the script writer weaves it in
+  @IsOptional() @IsString() @MaxLength(60) customValue?: string;
 
   // Step 4: drawing style (GET /art-styles), cover colour and whether the child's name is printed on the cover
   @IsOptional() @IsInt() artStyleId?: number;

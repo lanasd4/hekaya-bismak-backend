@@ -6419,6 +6419,11 @@
           },
           "submit": {
             "type": "boolean"
+          },
+          "customValue": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "A behaviour the parent typed (not in the list), e.g. brushing teeth; the script writer weaves it in"
           }
         },
         "required": [
@@ -6498,6 +6503,11 @@
           },
           "spendCredit": {
             "type": "boolean"
+          },
+          "customValue": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "A behaviour the parent typed (not in the list), e.g. brushing teeth; the script writer weaves it in"
           }
         },
         "required": [

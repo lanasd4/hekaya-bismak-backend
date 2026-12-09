@@ -35,6 +35,7 @@ function briefOf(r) {
     p.interest ? `Loves: ${p.interest}.` : '',
     p.dedication ? `End with this dedication: ${p.dedication}` : '',
     r.values && r.values.length ? `Gently teach these values: ${r.values.join(', ')}.` : '',
+    p.custom_value ? `Also weave in this behaviour the parent asked for: ${p.custom_value}.` : '',
     r.reviewerNote ? `A reviewer rejected the previous version. Their note: ${r.reviewerNote}` : '',
     `Story idea (follow it): ${r.template.title}. ${r.template.summary || ''}`,
     `Draft to improve and extend (keep the same plot):\n${r.suggestedScript}`,
